@@ -1,0 +1,9 @@
+# база пилота и мусор
+wha.db
+wha.db-journal
+*.log
+__pycache__/
+*.pyc
+.venv/
+.idea/
+.vscode/
