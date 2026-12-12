@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Главная — WhA/Bever</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+<header><span class="logo">WhA/Bever</span><span class="sub">события рядом и компания</span></header>
+
+<h1>Привет, Аня</h1>
+
+<div class="alert">
+  <div class="at">Пара вопросов по прошлым событиям</div>
+  <form action="home.html">
+    <b>Караоке в ДК «Вперёд»</b> (сб 5 дек)
+    <label class="fld">Был(а)?
+      <select name="attended"><option value="false">нет</option><option value="true">да</option></select>
+    </label>
+    <label class="fld">Договаривался(ась) заранее, до сервиса?
+      <select name="arranged"><option value="2">не помню</option><option value="0">нет</option><option value="1">да</option></select>
+    </label>
+    <label class="fld">Если да — где?
+      <input name="arranged_where" placeholder="мессенджер / лично / …" maxlength="60">
+    </label>
+    <button>Отправить</button>
+  </form>
+</div>
+
+<h2 class="sec">Скоро</h2>
+
+<a class="ev first" href="event.html">
+  <span class="d"><b>17</b><span>дек, чт</span></span>
+  <span>
+    <span class="t">Квиз в баре «Хорошо»</span>
+    <span class="p">бар «Хорошо», ул. Ленина, 1</span>
+    <span class="n">7 идут, вход 300 ₽</span>
+  </span>
+</a>
+
+<a class="ev" href="event-counter.html">
+  <span class="d"><b>19</b><span>дек, сб</span></span>
+  <span>
+    <span class="t">Настолки на колоннах</span>
+    <span class="p">ГЗ МФТИ, фойе 2-го этажа</span>
+    <span class="n">4 идут, бесплатно</span>
+  </span>
+</a>
+
+<a class="ev" href="event-counter.html">
+  <span class="d"><b>22</b><span>дек, вт</span></span>
+  <span>
+    <span class="t">Открытая лекция: сон и сессия</span>
+    <span class="p">КПМ, ауд. 327</span>
+    <span class="n">12 идут, бесплатно</span>
+  </span>
+</a>
+
+<h2 class="sec">Прошли</h2>
+
+<a class="ev past" href="event-counter.html">
+  <span class="d"><b>5</b><span>дек, сб</span></span>
+  <span>
+    <span class="t">Караоке в ДК «Вперёд»</span>
+    <span class="p">ты отмечался «иду»</span>
+  </span>
+</a>
+
+<div class="mylink">
+  <b>Твоя личная ссылка</b> (сохраните — вход без пароля):
+  <code>https://wha.vera-server.ru/j/kX92mQpZt4A1</code>
+</div>
+
+<footer>Пилот MVP-0 для студентов 18+. Данные хранятся на сервере в РФ.</footer>
+</div>
+<a class="proto-nav" href="index.html">все экраны</a>
+</body>
+</html>

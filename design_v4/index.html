@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WhA/Bever — design_v4</title>
+<style>
+body{margin:0;font:15px/1.6 'Rubik',Tahoma,Arial,sans-serif;color:#26221B;background:#D9D2BC}
+.w{max-width:680px;margin:0 auto;padding:26px 18px 70px}
+h1{font-size:24px;font-weight:800;margin:0 0 2px}
+h2{font-size:16px;font-weight:700;margin:30px 0 8px;border-top:2px solid #26221B;padding-top:8px}
+p{margin:8px 0}
+a{color:#2456A6}
+.flow{margin:10px 0;padding:12px 14px;background:#FFFEF9;border:1px solid #E7E0CD;border-radius:5px;box-shadow:0 1px 2px rgba(74,60,24,.1),0 10px 24px rgba(74,60,24,.13)}
+.flow b{font-family:'Caveat',cursive;font-size:21px}
+ul{padding-left:20px}
+li{margin:4px 0}
+code{background:#F2EDDC;padding:1px 5px;font-size:13px;border-radius:4px}
+</style>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="w">
+<h1>design_v4 — доска, но с крафтом</h1>
+<p>Мир тот же (листки, маркер, лента), уровень отделки другой: тёплая стена с зерном,
+листки со слоистыми тенями и чуть скруглёнными углами, кнопки-пилюли, плавающее
+нижнее меню-пилюля, чипы у событий, опрос — жёлтый стикер, кнопки-«записаться» —
+плотный синий маркер. Шрифт Rubik (современный, кириллица) + подписи Caveat.
+Экран телефона остался, вырез сверху добавлен.</p>
+
+<div class="flow">
+<b>Путь студента:</b>
+<a href="start.html">вход</a> →
+<a href="home.html">доска</a> →
+<a href="event.html">событие (имена)</a> /
+<a href="event-counter.html">событие (счётчик)</a> →
+<a href="event-marked.html">«я иду» + кого знаешь</a> →
+<a href="checkin.html">QR на входе</a> →
+<a href="checkin-done.html">отмечен</a>
+</div>
+
+<h2>Вкладки</h2>
+<ul>
+  <li><a href="home.html">Доска</a> — листки, стикер-опрос, «сняли с доски»</li>
+  <li><a href="mine.html">Мои</a> — записан / прошли</li>
+  <li><a href="profile.html">Профиль</a> — имя, личная ссылка, «про пилот»</li>
+</ul>
+
+<h2>Служебные</h2>
+<ul>
+  <li><a href="steward.html">Стюард</a> — отметка пришедших</li>
+  <li><a href="admin.html">Админка</a> — «повесить листок», статистика</li>
+</ul>
+
+<h2>Что изменилось против v3 (по фидбеку «стилей не хватает, будто древний сайт»)</h2>
+<ul>
+  <li>PT Sans → <b>Rubik</b>: современнее и плотнее, лучше веса</li>
+  <li>стена: серо-бежевая → тёплая песочная, с лёгким зерном (шум)</li>
+  <li>листки: слоистые тени, радиус 5px, чуть кремовая бумага</li>
+  <li>кнопки: пунктирные рукописные → плотные пилюли (синий маркер = действие),
+      ghost для второстепенных</li>
+  <li>меню: полоса → плавающая пилюля с тенью, активная вкладка — тёмная пилюля</li>
+  <li>мета-данные → чипы; опрос → жёлтый стикер; лист записи — с красной полей-линией</li>
+  <li>телефон: вырез-«челка», крупнее скругление</li>
+</ul>
+
+<h2>Вопросы</h2>
+<ul>
+  <li>уровень «дизайнерости» теперь ок? перебор / в самый раз / ещё добавить</li>
+  <li>синие кнопки или вернуть чёрные чернильные?</li>
+  <li>чипы с местом и ценой — ок?</li>
+  <li>если ок — переношу в приложение: шаблоны, стили, зелёный e2e, коммит</li>
+</ul>
+
+<p style="color:#555;font-size:13px">История итераций — <code>Диплом_база_знаний\18_Гайдлайны_анти-ИИ-дизайн.md</code>.</p>
+</div>
+</body>
+</html>

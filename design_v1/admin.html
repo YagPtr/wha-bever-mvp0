@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Админка — WhA/Bever</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+<header><span class="logo">WhA/Bever</span><span class="sub">события рядом и компания</span></header>
+
+<h1>Админка пилота</h1>
+<p class="meta">Пользователей: 24, <a href="#" onclick="return false">экспорт CSV</a> (все пары для H1)</p>
+
+<h2 class="sec">Создать событие</h2>
+<form action="admin.html">
+  <label class="fld">Название
+    <input name="title" required placeholder="Квиз в баре, пятница">
+  </label>
+  <label class="fld">Когда
+    <input type="datetime-local" name="starts_at" required>
+  </label>
+  <label class="fld">Место
+    <input name="place" placeholder="Бар «Хорошо», ул. Ленина 1">
+  </label>
+  <label class="fld">Заметка
+    <input name="note" placeholder="Команда 2–6 человек, вход 300 ₽">
+  </label>
+  <label class="check plain"><input type="checkbox" name="is_paid"><span>платное</span></label>
+  <button>Создать</button>
+</form>
+
+<h2 class="sec">События</h2>
+<table>
+  <tr><th>Когда</th><th>Название</th><th>«иду»</th><th>чек-ин</th><th>явка</th><th>A/B</th><th></th></tr>
+  <tr>
+    <td>17.12 19:00</td>
+    <td><b>Квиз в баре «Хорошо»</b></td>
+    <td>8</td><td>3</td><td>—</td>
+    <td>имена 2/4, счётчик 1/4</td>
+    <td><a href="steward.html">стюард</a>, <a href="#" onclick="return false">QR-лист</a></td>
+  </tr>
+  <tr>
+    <td>19.12 13:00</td>
+    <td><b>Настолки на колоннах</b></td>
+    <td>4</td><td>0</td><td>—</td>
+    <td>счётчик 0/2</td>
+    <td><a href="steward.html">стюард</a>, <a href="#" onclick="return false">QR-лист</a></td>
+  </tr>
+  <tr>
+    <td>05.12 20:00</td>
+    <td><b>Караоке в ДК «Вперёд»</b></td>
+    <td>9</td><td>6</td><td>67%</td>
+    <td>имена 4/5, счётчик 2/4</td>
+    <td><a href="steward.html">стюард</a>, <a href="#" onclick="return false">QR-лист</a></td>
+  </tr>
+</table>
+
+<p class="muted small">Схематично. Колонка «зн. 0/1/2+» (знакомства) в приложении тоже есть — здесь опущена для ширины.</p>
+
+<footer>Пилот MVP-0 для студентов 18+. Данные хранятся на сервере в РФ.</footer>
+</div>
+<a class="proto-nav" href="index.html">все экраны</a>
+</body>
+</html>

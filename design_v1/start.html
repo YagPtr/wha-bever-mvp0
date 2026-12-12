@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Заходи — WhA/Bever</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+<header><span class="logo">WhA/Bever</span><span class="sub">события рядом и компания</span></header>
+
+<h1>Заходи</h1>
+<p class="meta">Чтобы видеть события рядом и знакомых, которые туда идут, скажи, как тебя зовут.</p>
+
+<form class="card-form" action="home.html">
+  <label class="fld">Имя (его увидят те, кто идёт на те же события)
+    <input name="name" required maxlength="40" placeholder="Аня">
+  </label>
+  <label class="check plain">
+    <input type="checkbox" name="consent" required>
+    <span>Согласен на обработку моих данных и показ имени в списке «кто идёт». Мне 18+.
+    <a href="#" onclick="alert('Сервер в РФ, данные только для пилота, удаление по запросу'); return false;">Подробнее</a></span>
+  </label>
+  <button class="big">Дальше</button>
+</form>
+
+<footer>Пилот MVP-0 для студентов 18+. Данные хранятся на сервере в РФ.</footer>
+</div>
+<a class="proto-nav" href="index.html">все экраны</a>
+</body>
+</html>

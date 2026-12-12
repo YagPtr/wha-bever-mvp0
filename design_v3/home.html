@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Доска — WhA/Bever</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="phone">
+  <div class="status"><span>19:04</span><span class="r"><span class="sig"><b></b><b></b><b></b><b></b></span><span class="bat"></span></span></div>
+
+  <div class="wall">
+    <div class="brand">
+      <div class="logo">WhA/Bever</div>
+      <div class="sub">стенд событий, Долгопрудный</div>
+    </div>
+
+    <div class="paper lead">
+      <span class="tape"></span>
+      <div class="date-red">чт <span class="ring">17 дек</span>, 19:00</div>
+      <div class="t">Квиз в баре «Хорошо»</div>
+      <div class="p">бар «Хорошо», ул. Ленина, 1, вход 300 ₽</div>
+      <div class="n">идут 7, из них твоих знакомых — трое</div>
+      <a class="whole" href="event.html">открыть событие</a>
+    </div>
+
+    <div class="paper">
+      <span class="tape"></span>
+      <div class="d">сб 19 дек, 13:00</div>
+      <div class="t">Настолки на колоннах</div>
+      <div class="p">ГЗ МФТИ, фойе 2-го этажа, бесплатно</div>
+      <div class="n">идут 4</div>
+      <a class="whole" href="event.html">открыть событие</a>
+    </div>
+
+    <div class="paper">
+      <span class="tape"></span>
+      <div class="d">вт 22 дек, 18:30</div>
+      <div class="t">Открытая лекция: сон и сессия</div>
+      <div class="p">КПМ, ауд. 327, бесплатно</div>
+      <div class="n">идут 12</div>
+      <a class="whole" href="event-counter.html">открыть событие</a>
+    </div>
+
+    <div class="paper">
+      <span class="tape"></span>
+      <div class="n" style="margin:0 0 2px">вопрос по прошлому событию</div>
+      <form action="home.html">
+        <b>Караоке в ДК «Вперёд»</b> (сб 5 дек)
+        <label class="fld">Был(а)?
+          <select name="attended"><option value="false">нет</option><option value="true">да</option></select>
+        </label>
+        <label class="fld">Договаривался(ась) заранее, до сервиса?
+          <select name="arranged"><option value="2">не помню</option><option value="0">нет</option><option value="1">да</option></select>
+        </label>
+        <label class="fld">Если да — где?
+          <input name="where" placeholder="мессенджер / лично / …" maxlength="60">
+        </label>
+        <button class="small">отправить</button>
+      </form>
+    </div>
+
+    <div class="gone">
+      <div class="h">Сняли с доски:</div>
+      <div class="rowline">Караоке в ДК «Вперёд», сб 5 дек — <b>ты отмечался «иду»</b></div>
+      <div class="rowline">Квиз-капник, чт 3 дек — было 11 человек</div>
+    </div>
+
+    <div class="foot">Пилот MVP-0 для студентов 18+. Данные хранятся на сервере в РФ.</div>
+  </div>
+
+  <nav class="tabs">
+    <a class="on" href="home.html">Доска</a>
+    <a href="mine.html">Мои</a>
+    <a href="profile.html">Профиль</a>
+  </nav>
+</div>
+<a class="proto-nav" href="index.html">все экраны</a>
+</body>
+</html>

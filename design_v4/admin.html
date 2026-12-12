@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Админка — WhA/Bever</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="phone">
+  <div class="notch"></div>
+  <div class="status"><span>19:04</span><span class="r"><span class="sig"><b></b><b></b><b></b><b></b></span><span class="bat"></span></span></div>
+
+  <div class="wall">
+    <div class="brand">
+      <div class="logo">Админка пилота</div>
+      <div class="sub">пользователей: 24, <a href="#" onclick="return false">экспорт CSV</a> — все пары для H1</div>
+    </div>
+
+    <div class="paper">
+      <span class="tape"></span>
+      <div class="n" style="margin:0 0 5px">повесить листок на доску</div>
+      <form action="admin.html">
+        <label class="fld">Название
+          <input name="title" required placeholder="Квиз в баре, пятница">
+        </label>
+        <label class="fld">Когда
+          <input type="datetime-local" name="starts_at" required>
+        </label>
+        <label class="fld">Место
+          <input name="place" placeholder="Бар «Хорошо», ул. Ленина 1">
+        </label>
+        <label class="fld">Заметка
+          <input name="note" placeholder="Команда 2–6 человек, вход 300 ₽">
+        </label>
+        <label class="check" style="font-size:13px"><input type="checkbox" name="is_paid"><span>платное</span></label>
+        <button class="small">Создать</button>
+      </form>
+    </div>
+
+    <div class="paper">
+      <span class="pin l"></span>
+      <div class="d">17.12 19:00</div>
+      <div class="t">Квиз в баре «Хорошо»</div>
+      <div class="chips">
+        <span class="chip">«иду» 8</span>
+        <span class="chip">чек-ин 3</span>
+        <span class="chip">имена 2/4</span>
+        <span class="chip">счётчик 1/4</span>
+        <span class="chip">зн. 2/3/3</span>
+      </div>
+      <div class="acts">
+        <a class="mini" href="steward.html">Стюард</a>
+        <a class="mini" href="#" onclick="return false">QR-лист</a>
+      </div>
+    </div>
+
+    <div class="paper">
+      <span class="pin r b"></span>
+      <div class="d">19.12 13:00</div>
+      <div class="t">Настолки на колоннах</div>
+      <div class="chips">
+        <span class="chip">«иду» 4</span>
+        <span class="chip">чек-ин 0</span>
+        <span class="chip">счётчик 0/2</span>
+        <span class="chip">зн. 0/1/3</span>
+      </div>
+      <div class="acts">
+        <a class="mini" href="steward.html">Стюард</a>
+        <a class="mini" href="#" onclick="return false">QR-лист</a>
+      </div>
+    </div>
+
+    <div class="paper">
+      <span class="pin l"></span>
+      <div class="d">05.12 20:00, прошло</div>
+      <div class="t">Караоке в ДК «Вперёд»</div>
+      <div class="chips">
+        <span class="chip">«иду» 9</span>
+        <span class="chip">чек-ин 6</span>
+        <span class="chip">явка 67%</span>
+        <span class="chip">имена 4/5</span>
+        <span class="chip">счётчик 2/4</span>
+        <span class="chip">зн. 2/3/4</span>
+      </div>
+      <div class="acts">
+        <a class="mini" href="steward.html">Стюард</a>
+        <a class="mini" href="#" onclick="return false">QR-лист</a>
+      </div>
+    </div>
+
+  </div>
+
+  <nav class="dock">
+    <a href="home.html">Доска</a>
+    <a href="mine.html">Мои</a>
+    <a href="profile.html">Профиль</a>
+  </nav>
+</div>
+<a class="proto-nav" href="index.html">все экраны</a>
+</body>
+</html>

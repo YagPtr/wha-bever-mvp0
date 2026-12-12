@@ -1,0 +1,73 @@
+/* Направление «ДОСКА ОБЪЯВЛЕНИЙ» — стенд у деканата: листки разного размера,
+   немного клейкой ленты, подписи маркером. Шрифты: PT Sans (текст) + Caveat
+   (подписи от руки, кириллица). Два цвета маркера: красный и синий. Больше ничего. */
+
+@import url('https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=PT+Sans:wght@400;700&display=swap');
+
+*{box-sizing:border-box}
+body{margin:0;background:#EDEDE8;color:#1A1A1A;font:14px/1.5 'PT Sans',Tahoma,Arial,sans-serif}
+
+.wall{max-width:480px;margin:0 auto;padding:18px 16px 48px}
+
+header{margin-bottom:6px}
+header .logo{font:700 34px 'Caveat',cursive;line-height:1}
+header .sub{font-size:12.5px;color:#666}
+
+footer{margin-top:30px;font-size:11px;color:#888;text-align:center}
+
+a{color:#2456A6}
+.back{font-size:13px;color:#2456A6}
+
+/* листок на доске */
+.paper{background:#fff;border:1px solid #D8D5CC;box-shadow:0 1px 3px rgba(0,0,0,.13);
+  padding:14px 16px;margin:16px 0;position:relative}
+.paper .tape{position:absolute;top:-9px;left:50%;width:72px;height:19px;
+  transform:translateX(-50%) rotate(-2deg);background:rgba(244,214,110,.5)}
+.paper:nth-child(even){transform:rotate(.5deg)}
+.paper:nth-child(odd){transform:rotate(-.4deg)}
+
+/* большой листок — ближайшее событие */
+.paper.lead{padding:18px 18px 16px}
+.paper.lead .t{font-size:21px;font-weight:700;line-height:1.25;margin:6px 0 4px}
+.paper.lead .date{font:700 26px 'Caveat',cursive;color:#C4342B;line-height:1}
+.paper.lead .date .ring{border:2.5px solid rgba(196,52,43,.45);border-radius:50%;padding:1px 9px}
+
+.paper .t{font-size:16px;font-weight:700;line-height:1.3;margin:2px 0}
+.paper .d{font-weight:700;font-size:14px}
+.paper .p{font-size:13px;color:#666;margin-top:2px}
+.paper .n{font:700 17px 'Caveat',cursive;color:#2456A6;margin-top:6px}
+.paper a.whole{position:absolute;inset:0;text-indent:-9999px}
+
+/* старые объявления сняли с доски — остались строчкой в блокноте */
+.gone{margin:14px 4px;font-size:13px;color:#888}
+.gone div{border-bottom:1px dashed #C9C5BA;padding:5px 2px}
+.gone b{color:#555;font-weight:700}
+
+/* событие: подробный листок */
+h1.ev{font-size:22px;font-weight:700;line-height:1.25;margin:6px 0 4px}
+.meta{font-size:14px}
+.meta .when{font:700 30px 'Caveat',cursive;color:#C4342B;line-height:1.1;margin:4px 0}
+.note{font-size:13.5px;margin:10px 0 0}
+
+/* лист записи «кто идёт» */
+.sheet{background:#FDFCF7;border:1px solid #D8D5CC;padding:10px 14px 12px;margin:14px 0;
+  background-image:repeating-linear-gradient(transparent,transparent 29px,#C9D6E8 29px,rgba(0,0,0,0) 30px)}
+.sheet .lbl{font:700 20px 'Caveat',cursive;color:#2456A6;margin-bottom:2px}
+.sheet .nm{font:700 22px 'Caveat',cursive;line-height:30px;color:#16345E}
+.sheet .rest{font-size:12.5px;color:#888}
+
+/* «кого знаешь» — квадратики с крестиком маркером */
+label.check{display:flex;gap:10px;align-items:center;font-size:15px;padding:5px 0;cursor:pointer}
+label.check input{appearance:none;-webkit-appearance:none;width:18px;height:18px;flex:none;border:1.5px solid #555;background:#fff;cursor:pointer;display:grid;place-content:center;border-radius:1px}
+label.check input:checked::after{content:'✓';font:700 15px 'Caveat',cursive;color:#C4342B;transform:rotate(-6deg)}
+
+button,.btn{display:block;width:100%;background:#FFFDF4;border:2px dashed #1A1A1A;border-radius:2px;
+  padding:12px 16px;font:700 22px 'Caveat',cursive;color:#1A1A1A;cursor:pointer;margin:14px 0;text-align:center;text-decoration:none}
+button:hover{background:#FFF3C4}
+button:active{transform:translateY(1px)}
+
+.ok-note{font:700 22px 'Caveat',cursive;color:#1C6B2C;border-bottom:2px solid rgba(28,107,44,.4);display:inline-block;margin:8px 0}
+
+.invite{font:600 19px 'Caveat',cursive;color:#2456A6;margin:12px 0 0}
+
+.proto-nav{position:fixed;bottom:12px;right:12px;background:#333;color:#fff;font-size:12px;padding:5px 10px;text-decoration:none;z-index:9;border-radius:0}

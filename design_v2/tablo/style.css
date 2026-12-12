@@ -1,0 +1,73 @@
+/* Направление «ТАБЛО» — расписание пригородных поездов / Яндекс.Расписание.
+   Утилитарная вёрстка, к которой привык русский глаз: сетка, линейки между
+   колонками, моноширинное время, жёлтая строка-выделение. Ничего «дизайнерского». */
+
+@import url('https://fonts.googleapis.com/css2?family=PT+Mono&family=PT+Sans:wght@400;700&display=swap');
+
+*{box-sizing:border-box}
+body{margin:0;background:#fff;color:#111;font:14px/1.45 'PT Sans',Tahoma,Arial,sans-serif}
+:focus-visible{outline:2px solid #111;outline-offset:-2px}
+
+.wrap{max-width:520px;margin:0 auto;padding:14px 16px 44px}
+
+/* станционная табличка */
+header{padding:4px 0 10px;border-bottom:3px double #111;margin-bottom:12px}
+.logo{font-size:20px;font-weight:700;letter-spacing:.2px}
+header .sub{font-size:12px;color:#555;margin-left:8px}
+footer{margin-top:32px;padding-top:10px;border-top:1px solid #C9C9C9;font-size:11px;color:#777;text-align:center}
+
+h1{font-size:20px;font-weight:700;margin:12px 0 2px}
+a{color:#005BD1}
+.back{font-size:13px}
+
+.meta{font:700 14px 'PT Mono',Consolas,monospace;margin:2px 0}
+.meta .place{font-family:'PT Sans',Tahoma,sans-serif;font-weight:400;color:#555;font-size:13.5px}
+
+.note{background:#F4F4F0;border:1px solid #DDDDD6;padding:10px 12px;font-size:13.5px;margin:12px 0}
+
+/* секция = заголовочная строка таблицы */
+h2.sec{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;
+  background:#EFEFEB;border:1px solid #DDDDD6;padding:4px 8px;margin:20px 0 0;color:#333}
+
+/* строка расписания: время | что и где | сколько идут */
+.row{display:grid;grid-template-columns:92px 1fr auto;align-items:stretch;
+  border:1px solid #DDDDD6;border-top:0;text-decoration:none;color:inherit}
+.row:hover{background:#FFF3C4}
+.row.first{box-shadow:inset 4px 0 0 #F5A623}
+.row .when{padding:9px 8px;border-right:1px solid #DDDDD6;font:700 13px 'PT Mono',Consolas,monospace;line-height:1.35}
+.row .when b{display:block;font-size:16px}
+.row .what{padding:9px 10px;min-width:0}
+.row .what .t{font-weight:700;font-size:14.5px;line-height:1.3}
+.row .what .p{font-size:12.5px;color:#555;margin-top:2px}
+.row .who{padding:9px 10px;border-left:1px solid #DDDDD6;display:flex;align-items:center;
+  font:700 15px 'PT Mono',Consolas,monospace;white-space:nowrap}
+.row .who span{font-family:'PT Sans',Tahoma,sans-serif;font-weight:400;font-size:11px;color:#555;display:block}
+.row.past .t{font-weight:400;color:#666}
+.row.past .who{color:#999}
+
+/* событие: блок «кто идёт» */
+.going{margin:14px 0}
+.going .lbl{font-size:12px;color:#555}
+.going .who{background:#FFF9DC;border:1px solid #E6D387;padding:10px 12px;font-size:16px;font-weight:700}
+.going .who .rest{font-weight:400;color:#666;font-size:14px}
+
+.count{margin:16px 0}
+.count b{font:700 44px 'PT Mono',Consolas,monospace;letter-spacing:-1px}
+.count span{font-size:15px;color:#555;margin-left:8px}
+
+/* кнопка яндекс-расписания */
+button,.btn{display:block;width:100%;background:#FFDB4D;border:1px solid #C9A800;border-radius:0;
+  padding:11px 16px;font:700 15px 'PT Sans',Tahoma,sans-serif;color:#111;cursor:pointer;margin-top:14px;text-align:center;text-decoration:none}
+button:hover{background:#FFE98A}
+button:active{background:#F2CE31}
+button.big{padding:14px 16px;font-size:16px}
+
+/* формы как в гос-сервисах: просто и крупно */
+label.fld{display:block;margin:12px 0;font-size:13px;color:#444}
+input[type=text],input:not([type]),select{width:100%;padding:9px 10px;margin-top:4px;border:1px solid #999;border-radius:0;font:14px 'PT Sans',Tahoma,sans-serif}
+input:focus,select:focus{border-color:#111;outline:none}
+
+.ok-note{background:#EAF6EC;border:1px solid #9CC7A2;color:#1C6B2C;font-weight:700;padding:10px 12px;margin:12px 0;font-size:14px}
+
+.proto-nav{position:fixed;bottom:12px;right:12px;background:#333;color:#fff;font-size:12px;padding:5px 10px;text-decoration:none;border-radius:0;z-index:9}
+.proto-nav:hover{background:#000}

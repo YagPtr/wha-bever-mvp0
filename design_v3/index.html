@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WhA/Bever — design_v3, доска объявлений</title>
+<style>
+body{margin:0;font:15px/1.6 'PT Sans',Tahoma,Arial,sans-serif;color:#1F1D19;background:#DEDDD4}
+.w{max-width:680px;margin:0 auto;padding:26px 18px 70px}
+h1{font-size:24px;margin:0 0 2px}
+h2{font-size:16px;margin:30px 0 8px;border-top:2px solid #1F1D19;padding-top:8px}
+p{margin:8px 0}
+a{color:#2456A6}
+.flow{margin:10px 0;padding:12px 14px;background:#fff;border:1px solid #D8D5CC;box-shadow:0 1px 3px rgba(0,0,0,.1)}
+.flow b{font-family:'Caveat',cursive;font-size:20px}
+ul{padding-left:20px}
+li{margin:4px 0}
+code{background:#F2F1E9;padding:1px 5px;font-size:13px}
+</style>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="w">
+<h1>design_v3 — «доска объявлений», полный интерфейс</h1>
+<p>Направление выбрано по фидбеку («вайб у доски имеется»), теперь это не страницы-
+карточки, а интерфейс приложения: каждый экран — в рамке телефона со статус-баром,
+у основных экранов нижняя навигация из трёх вкладок. Открой любую ссылку — ходьба
+по экранам живая, всё кликабельно. Шрифты локальные, работает офлайн.</p>
+
+<div class="flow">
+<b>Путь студента:</b>
+<a href="start.html">вход</a> →
+<a href="home.html">доска</a> →
+<a href="event.html">событие (вариант «имена»)</a> /
+<a href="event-counter.html">событие (вариант «счётчик»)</a> →
+<a href="event-marked.html">«я иду» + кого знаешь</a> →
+<a href="checkin.html">QR на входе</a> →
+<a href="checkin-done.html">отмечен</a>
+</div>
+
+<h2>Вкладки (нижнее меню)</h2>
+<ul>
+  <li><a href="home.html">Доска</a> — лента событий: листки, опрос по прошедшему, «сняли с доски»</li>
+  <li><a href="mine.html">Мои</a> — записан / прошли (новый экран, в MVP-0 его нет — предложение)</li>
+  <li><a href="profile.html">Профиль</a> — имя, личная ссылка, «про пилот» (новый экран, предложение)</li>
+</ul>
+
+<h2>Служебные (без нижнего меню, как в MVP-0)</h2>
+<ul>
+  <li><a href="steward.html">Стюард</a> — отметка пришедших организатором</li>
+  <li><a href="admin.html">Админка</a> — «повесить листок на доску», статистика, экспорт</li>
+</ul>
+
+<h2>Что внутри доски</h2>
+<ul>
+  <li>ближайшее событие — большой листок, дата обведена красным маркером</li>
+  <li>«идут 7» — подпись синим маркером (Caveat); у варианта «счётчик» — семь палочек,
+      как на бумаге</li>
+  <li>«кто идёт» на событии — лист записи в линейку, имена «подписаны»</li>
+  <li>галочки «кого знаешь» — крестики-галочки красным маркером</li>
+  <li>прошедшие — «сняли с доски», перечёркнутый пунктиром список</li>
+</ul>
+
+<h2>Вопросы к тебе</h2>
+<ul>
+  <li>нижнее меню из трёх вкладок — ок? («Мои» и «Профиль» — новые экраны,
+      в живом MVP-0 их нет; можно оставить только «Доску» без меню)</li>
+  <li>статус-бар с часами и батарейкой — оставить или слишком игрушечно?</li>
+  <li>палочки-счётчик у варианта B — ок?</li>
+  <li>что ещё не хватает, чтобы выглядело полноценным интерфейсом?</li>
+</ul>
+
+<p style="color:#555;font-size:13px">История выбора и разбор ошибки v1 — в
+<code>Диплом_база_знаний\18_Гайдлайны_анти-ИИ-дизайн.md</code>. После утверждения
+это переносится в app/templates и app/static с сохранением логики A/B и чек-ина.</p>
+</div>
+</body>
+</html>
