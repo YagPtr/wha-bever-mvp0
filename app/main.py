@@ -1,0 +1,339 @@
+# -*- coding: utf-8 -*-
+"""WhA/Bever MVP-0 — веб-страница пилота. FastAPI + SQLite."""
+import os
+import secrets
+from datetime import datetime
+
+import segno
+from fastapi import FastAPI, Form, Request, Query
+from fastapi.responses import HTMLResponse, RedirectResponse, Response, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+
+from . import db, logic
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+templates = Jinja2Templates(directory=os.path.join(BASE_DIR, "templates"))
+
+ADMIN_KEY = os.environ.get("WHA_ADMIN_KEY", "change-me")
+BASE_URL = os.environ.get("WHA_BASE_URL", "http://localhost:8000")
+
+app = FastAPI(title="WhA/Bever MVP-0")
+app.mount("/static", StaticFiles(directory=os.path.join(BASE_DIR, "static")), name="static")
+
+db.init_db()  # идемпотентно: CREATE TABLE IF NOT EXISTS
+
+
+# ---------- вспомогательное ----------
+
+def current_user(request: Request):
+    token = request.cookies.get("t")
+    if not token:
+        return None
+    conn = db.get_db()
+    try:
+        return conn.execute("SELECT * FROM users WHERE token=?", (token,)).fetchone()
+    finally:
+        conn.close()
+
+
+def fmt_dt(s):
+    try:
+        return datetime.fromisoformat(s).strftime("%d.%m %H:%M")
+    except Exception:
+        return s
+
+
+templates.env.filters["dt"] = fmt_dt
+
+
+# ---------- вход и личная страница ----------
+
+@app.get("/start", response_class=HTMLResponse)
+async def start(request: Request):
+    return templates.TemplateResponse("start.html", {"request": request})
+
+
+@app.post("/join")
+async def join(name: str = Form(...), consent: bool = Form(False)):
+    token = secrets.token_urlsafe(12)
+    conn = db.get_db()
+    try:
+        conn.execute("INSERT INTO users(token, name, consent) VALUES (?,?,?)",
+                     (token, name.strip()[:40] or "Гость", 1 if consent else 0))
+        conn.commit()
+    finally:
+        conn.close()
+    resp = RedirectResponse("/", status_code=303)
+    resp.set_cookie("t", token, max_age=180 * 24 * 3600)
+    return resp
+
+
+@app.get("/j/{token}")
+async def personal_link(token: str):
+    conn = db.get_db()
+    try:
+        u = conn.execute("SELECT id FROM users WHERE token=?", (token,)).fetchone()
+    finally:
+        conn.close()
+    if not u:
+        return RedirectResponse("/start", status_code=303)
+    resp = RedirectResponse("/", status_code=303)
+    resp.set_cookie("t", token, max_age=180 * 24 * 3600)
+    return resp
+
+
+@app.get("/", response_class=HTMLResponse)
+async def home(request: Request):
+    user = current_user(request)
+    if not user:
+        return RedirectResponse("/start", status_code=303)
+    conn = db.get_db()
+    try:
+        now = datetime.now().isoformat(timespec="seconds")
+        upcoming = conn.execute(
+            "SELECT * FROM events WHERE starts_at > ? ORDER BY starts_at", (now,)).fetchall()
+        past = conn.execute(
+            """SELECT e.*, EXISTS(SELECT 1 FROM marks m WHERE m.event_id=e.id AND m.user_id=?) marked
+               FROM events e WHERE starts_at <= ? ORDER BY starts_at DESC""", (user["id"], now)).fetchall()
+        # события, по которым ждём опрос (отметился, прошло, опроса нет)
+        surveys_due = conn.execute(
+            """SELECT e.id, e.title FROM events e
+               JOIN marks m ON m.event_id = e.id AND m.user_id = ?
+               LEFT JOIN surveys s ON s.event_id = e.id AND s.user_id = ?
+               WHERE e.starts_at <= ? AND s.id IS NULL""", (user["id"], user["id"], now)).fetchall()
+        my_link = f"{BASE_URL}/j/{user['token']}"
+    finally:
+        conn.close()
+    return templates.TemplateResponse("home.html", {
+        "request": request, "user": user, "upcoming": upcoming, "past": past,
+        "surveys_due": surveys_due, "my_link": my_link})
+
+
+# ---------- событие ----------
+
+@app.get("/event/{event_id}", response_class=HTMLResponse)
+async def event_page(request: Request, event_id: int):
+    user = current_user(request)
+    if not user:
+        return RedirectResponse("/start", status_code=303)
+    conn = db.get_db()
+    try:
+        ev = conn.execute("SELECT * FROM events WHERE id=?", (event_id,)).fetchone()
+        if not ev:
+            return PlainTextResponse("Событие не найдено", status_code=404)
+        going_rows = conn.execute(
+            """SELECT u.id, u.name, u.consent FROM marks m JOIN users u ON u.id=m.user_id
+               WHERE m.event_id=? ORDER BY m.created""", (event_id,)).fetchall()
+        going = [g for g in going_rows if g["id"] != user["id"]]
+        my_mark = conn.execute(
+            "SELECT * FROM marks WHERE event_id=? AND user_id=?", (event_id, user["id"])).fetchone()
+        acq_ids = logic.acquaintances_going(conn, event_id, user["id"])
+        variant = None
+        if not my_mark and going:
+            variant = logic.get_or_assign_variant(conn, event_id, user["id"])
+        # кого я уже называл знакомым на этом событии
+        named = {r["known_user_id"] for r in conn.execute(
+            "SELECT known_user_id FROM acquaintances WHERE event_id=? AND user_id=?",
+            (event_id, user["id"]))}
+    finally:
+        conn.close()
+    # показ: «names» — имена знакомых (+ счётчик остальных), иначе — только счётчик
+    show_names = (variant == "names") or bool(my_mark)  # после отметки список виден всем (для вопроса «кого знаешь»)
+    acq_names = [g["name"] for g in going if g["id"] in acq_ids]
+    return templates.TemplateResponse("event.html", {
+        "request": request, "user": user, "ev": ev, "going": going,
+        "my_mark": my_mark, "variant": variant or (my_mark["variant"] if my_mark else None),
+        "acq_names": acq_names, "show_names": show_names, "named": named})
+
+
+@app.post("/event/{event_id}/mark")
+async def do_mark(event_id: int, request: Request):
+    user = current_user(request)
+    if not user:
+        return RedirectResponse("/start", status_code=303)
+    conn = db.get_db()
+    try:
+        logic.mark(conn, event_id, user["id"])
+    finally:
+        conn.close()
+    return RedirectResponse(f"/event/{event_id}", status_code=303)
+
+
+@app.post("/event/{event_id}/know")
+async def do_know(event_id: int, request: Request, known: list[int] = Form(default=[])):
+    user = current_user(request)
+    if not user:
+        return RedirectResponse("/start", status_code=303)
+    conn = db.get_db()
+    try:
+        valid = logic.going_user_ids(conn, event_id) - {user["id"]}
+        for uid in known:
+            if int(uid) in valid:
+                conn.execute(
+                    """INSERT INTO acquaintances(event_id, user_id, known_user_id) VALUES (?,?,?)
+                       ON CONFLICT(event_id, user_id, known_user_id) DO NOTHING""",
+                    (event_id, user["id"], int(uid)))
+        conn.commit()
+    finally:
+        conn.close()
+    return RedirectResponse(f"/event/{event_id}", status_code=303)
+
+
+# ---------- чек-ин ----------
+
+@app.get("/checkin/{event_id}", response_class=HTMLResponse)
+async def checkin_page(event_id: int, request: Request):
+    user = current_user(request)
+    conn = db.get_db()
+    try:
+        ev = conn.execute("SELECT * FROM events WHERE id=?", (event_id,)).fetchone()
+        if not ev:
+            return PlainTextResponse("Событие не найдено", status_code=404)
+        state, already = "no_user", False
+        if user:
+            m = conn.execute("SELECT * FROM marks WHERE event_id=? AND user_id=?",
+                             (event_id, user["id"])).fetchone()
+            c = conn.execute("SELECT * FROM checkins WHERE event_id=? AND user_id=?",
+                             (event_id, user["id"])).fetchone()
+            already = bool(c)
+            state = "marked" if m else "not_marked"
+            if m and not c:
+                logic.checkin(conn, event_id, user["id"], "qr")
+                already, state = True, "done"
+    finally:
+        conn.close()
+    return templates.TemplateResponse("checkin.html", {
+        "request": request, "ev": ev, "state": state, "already": already})
+
+
+# ---------- опрос ----------
+
+@app.post("/survey/{event_id}")
+async def do_survey(event_id: int, request: Request,
+                    attended: bool = Form(False), arranged: int = Form(2),
+                    arranged_where: str = Form("")):
+    user = current_user(request)
+    if not user:
+        return RedirectResponse("/start", status_code=303)
+    conn = db.get_db()
+    try:
+        m = conn.execute("SELECT 1 FROM marks WHERE event_id=? AND user_id=?",
+                         (event_id, user["id"])).fetchone()
+        if not m:  # опрос имеет смысл только для отметившихся
+            return RedirectResponse("/", status_code=303)
+        conn.execute(
+            """INSERT INTO surveys(event_id, user_id, attended, arranged, arranged_where)
+               VALUES (?,?,?,?,?)
+               ON CONFLICT(event_id, user_id) DO UPDATE SET
+               attended=excluded.attended, arranged=excluded.arranged, arranged_where=excluded.arranged_where""",
+            (event_id, user["id"], 1 if attended else 0, arranged, arranged_where[:60]))
+        conn.commit()
+        # «да, был» в опросе — тоже сигнал прихода (кросс-проверка)
+        if attended:
+            logic.checkin(conn, event_id, user["id"], "survey")
+    finally:
+        conn.close()
+    return RedirectResponse("/", status_code=303)
+
+
+# ---------- стюард (ручная отметка организатором) ----------
+
+@app.get("/steward/{event_id}", response_class=HTMLResponse)
+async def steward(event_id: int, request: Request, key: str = ""):
+    if key != ADMIN_KEY:
+        return PlainTextResponse("Неверный ключ", status_code=403)
+    conn = db.get_db()
+    try:
+        ev = conn.execute("SELECT * FROM events WHERE id=?", (event_id,)).fetchone()
+        rows = conn.execute(
+            """SELECT u.id, u.name, m.created marked,
+                      EXISTS(SELECT 1 FROM checkins c WHERE c.event_id=m.event_id AND c.user_id=m.user_id) came
+               FROM marks m JOIN users u ON u.id=m.user_id WHERE m.event_id=? ORDER BY u.name""",
+            (event_id,)).fetchall()
+    finally:
+        conn.close()
+    return templates.TemplateResponse("steward.html",
+                                      {"request": request, "ev": ev, "rows": rows, "key": key})
+
+
+@app.post("/steward/{event_id}/mark")
+async def steward_mark(event_id: int, user_id: int = Form(...), key: str = Form(...)):
+    if key != ADMIN_KEY:
+        return PlainTextResponse("Неверный ключ", status_code=403)
+    conn = db.get_db()
+    try:
+        logic.checkin(conn, event_id, user_id, "steward")
+    finally:
+        conn.close()
+    return RedirectResponse(f"/steward/{event_id}?key={key}", status_code=303)
+
+
+# ---------- админка ----------
+
+@app.get("/admin", response_class=HTMLResponse)
+async def admin(request: Request, key: str = ""):
+    if key != ADMIN_KEY:
+        return PlainTextResponse("Неверный ключ. /admin?key=...", status_code=403)
+    conn = db.get_db()
+    try:
+        events = conn.execute("SELECT * FROM events ORDER BY starts_at DESC").fetchall()
+        stats = {e["id"]: logic.event_stats(conn, e["id"]) for e in events}
+        users_n = conn.execute("SELECT COUNT(*) c FROM users").fetchone()["c"]
+    finally:
+        conn.close()
+    return templates.TemplateResponse("admin.html",
+                                      {"request": request, "key": key, "events": events,
+                                       "stats": stats, "users_n": users_n, "base_url": BASE_URL})
+
+
+@app.post("/admin/event")
+async def admin_create_event(key: str = Form(...), title: str = Form(...),
+                             starts_at: str = Form(...), place: str = Form(""),
+                             note: str = Form(""), is_paid: bool = Form(False)):
+    if key != ADMIN_KEY:
+        return PlainTextResponse("Неверный ключ", status_code=403)
+    conn = db.get_db()
+    try:
+        conn.execute(
+            "INSERT INTO events(title, starts_at, place, note, is_paid) VALUES (?,?,?,?,?)",
+            (title.strip()[:120], starts_at.replace("T", " ") + ":00",
+             place.strip()[:120], note.strip()[:300], 1 if is_paid else 0))
+        conn.commit()
+    finally:
+        conn.close()
+    return RedirectResponse(f"/admin?key={key}", status_code=303)
+
+
+@app.get("/qr/{event_id}.png")
+async def qr_png(event_id: int):
+    url = f"{BASE_URL}/checkin/{event_id}"
+    buf = io_buf = __import__("io").BytesIO()
+    segno.make(url, error="m").save(buf, scale=10, border=2, kind="png")
+    return Response(content=buf.getvalue(), media_type="image/png")
+
+
+@app.get("/qr-sheet/{event_id}", response_class=HTMLResponse)
+async def qr_sheet(event_id: int, request: Request, key: str = ""):
+    if key != ADMIN_KEY:
+        return PlainTextResponse("Неверный ключ", status_code=403)
+    conn = db.get_db()
+    try:
+        ev = conn.execute("SELECT * FROM events WHERE id=?", (event_id,)).fetchone()
+    finally:
+        conn.close()
+    return templates.TemplateResponse("qr_sheet.html",
+                                      {"request": request, "ev": ev, "key": key, "base_url": BASE_URL})
+
+
+@app.get("/admin/export.csv")
+async def admin_export(key: str = ""):
+    if key != ADMIN_KEY:
+        return PlainTextResponse("Неверный ключ", status_code=403)
+    conn = db.get_db()
+    try:
+        csv_text = logic.export_csv(conn)
+    finally:
+        conn.close()
+    return PlainTextResponse(csv_text, media_type="text/csv",
+                             headers={"Content-Disposition": "attachment; filename=wha_marks.csv"})
