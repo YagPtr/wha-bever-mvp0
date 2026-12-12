@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Профиль — WhA/Bever{% endblock %}
+{% block body %}
+<div class="brand">
+  <div class="logo">Профиль</div>
+  <div class="sub">имя видно только в списках «кто идёт»</div>
+</div>
+
+<div class="paper">
+  <span class="pin r b"></span>
+  <div class="t" style="font-size:19px">{{ user.name }}</div>
+  <div class="p">Имя видят те, кто идёт на те же события.</div>
+</div>
+
+<div class="paper">
+  <span class="tape"></span>
+  <div class="n" style="margin:0 0 4px">твоя личная ссылка</div>
+  Вход без пароля — сохрани в заметки:
+  <code class="link">{{ my_link }}</code>
+  <button class="small ghost"
+          onclick="navigator.clipboard.writeText('{{ my_link }}'); this.textContent='Скопировано ✓'">
+    Скопировать ссылку
+  </button>
+</div>
+{% endblock %}

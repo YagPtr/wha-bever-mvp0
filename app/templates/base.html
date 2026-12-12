@@ -3,14 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#E9E0CB">
 <title>{% block title %}WhA/Bever{% endblock %}</title>
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<div class="wrap">
-<header><span class="logo">WhA/Bever</span><span class="sub">события рядом и компания</span></header>
+<div class="wrap wall">
 {% block body %}{% endblock %}
-<footer>пилот MVP-0 · студенты 18+ · данные на сервере в РФ</footer>
 </div>
+{% if user %}
+<nav class="dock">
+  <a href="/" class="{{ 'on' if active_tab == 'board' }}">Доска</a>
+  <a href="/mine" class="{{ 'on' if active_tab == 'mine' }}">Мои</a>
+  <a href="/profile" class="{{ 'on' if active_tab == 'profile' }}">Профиль</a>
+</nav>
+{% endif %}
 </body>
 </html>

@@ -1,26 +1,56 @@
 {% extends "base.html" %}
+{% block title %}Чек-ин — {{ ev.title }}{% endblock %}
 {% block body %}
-<div class="checkin">
-<h1>{{ ev.title }}</h1>
-<div class="meta">{{ ev.starts_at|dt }} · {{ ev.place }}</div>
+<div class="brand">
+  <div class="logo">Отметка посещения</div>
+  <div class="sub">открыто по QR-коду у входа</div>
+</div>
 
 {% if state == 'done' %}
-  <div class="big-ok">✓ Ты на событии. Хорошего вечера!</div>
-{% elif already %}
-  <div class="big-ok">✓ Отметка уже стоит</div>
-{% elif state == 'marked' %}
-  {# не должен случаться (отмечаем сразу), оставлено для надёжности #}
-  <form method="get"><button class="big">Я пришёл</button></form>
-{% elif state == 'not_marked' %}
-  <div class="card">
-    Ты не отмечался «иду» на это событие. Отметь приход — это поможет понять, собралась ли компания:
-    <form method="get"><button class="big">Я пришёл</button></form>
+  <div class="big-ok">
+    <div class="circ">✓</div>
+    <h2>Ты на событии</h2>
+    <p>{{ ev.title }}. Хорошего вечера!</p>
   </div>
+
+{% elif already %}
+  <div class="big-ok">
+    <div class="circ">✓</div>
+    <h2>Отметка уже стоит</h2>
+    <p>{{ ev.title }}</p>
+  </div>
+
+{% elif state == 'marked' %}
+  <div class="paper">
+    <span class="tape"></span>
+    <div class="t" style="font-size:19px">{{ ev.title }}</div>
+    <div class="p">{{ ev.starts_at|dtru }}{% if ev.place %}, {{ ev.place }}{% endif %}</div>
+    <p style="margin:10px 0 0">Одно нажатие — и посещение отмечено.</p>
+    <form method="get">
+      <button class="big">Я пришёл</button>
+    </form>
+  </div>
+
+{% elif state == 'not_marked' %}
+  <div class="paper">
+    <span class="tape"></span>
+    <div class="t" style="font-size:19px">{{ ev.title }}</div>
+    <div class="p">{{ ev.starts_at|dtru }}{% if ev.place %}, {{ ev.place }}{% endif %}</div>
+    <p style="margin:10px 0 0">Ты не отмечался «иду» на это событие. Отметь приход —
+    это поможет понять, собралась ли компания.</p>
+    <form method="get">
+      <button class="big">Я пришёл</button>
+    </form>
+  </div>
+
 {% else %}
-  <div class="card">
-    Чтобы отметиться, открой свою <b>личную ссылку</b> (из чата пилота) на этом телефоне, потом вернись по QR ещё раз.
-    Или подойди к организатору — он отметит вручную.
+  <div class="paper">
+    <span class="tape"></span>
+    <div class="t" style="font-size:19px">{{ ev.title }}</div>
+    <div class="p">{{ ev.starts_at|dtru }}{% if ev.place %}, {{ ev.place }}{% endif %}</div>
+    <p style="margin:10px 0 0">Чтобы отметиться, открой свою <b>личную ссылку</b>
+    (из чата пилота) на этом телефоне, потом вернись по QR ещё раз.
+    Или подойди к организатору — он отметит вручную.</p>
   </div>
 {% endif %}
-</div>
 {% endblock %}

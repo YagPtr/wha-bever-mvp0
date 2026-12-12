@@ -1,15 +1,24 @@
 {% extends "base.html" %}
 {% block body %}
-<h1>Заходи</h1>
-<p>Чтобы видеть события рядом и знакомых, которые туда идут, скажи, как тебя зовут.</p>
-<form method="post" action="/join" class="card">
-  <label>Имя (его увидят те, кто идёт на те же события)
-    <input name="name" required maxlength="40" placeholder="Аня">
-  </label>
-  <label class="check">
-    <input type="checkbox" name="consent" required>
-    Согласен на обработку моих данных и показ имени в списке «кто идёт». Мне 18+. <a href="#" onclick="alert('Сервер в РФ, данные только для пилота, удаление по запросу'); return false;">Подробнее</a>
-  </label>
-  <button>Дальше</button>
-</form>
+<div class="brand">
+  <div class="logo">WhA/Bever</div>
+  <div class="sub">события рядом и компания</div>
+</div>
+
+<div class="paper">
+  <span class="tape"></span>
+  <div class="t" style="font-size:19px">Заходи</div>
+  <p style="margin:6px 0 4px;color:#5E5744">Чтобы видеть события рядом и знакомых, которые
+  туда идут, скажи, как тебя зовут.</p>
+  <form method="post" action="/join">
+    <label class="fld">Имя (его увидят те, кто идёт на те же события)
+      <input name="name" required maxlength="40" placeholder="Аня">
+    </label>
+    <label class="check" style="font-size:13px"><input type="checkbox" name="consent" required>
+      <span>Согласен на обработку моих данных и показ имени в списке «кто идёт». Мне 18+.
+      <a href="#" onclick="alert('Сервер в РФ, данные только для пилота, удаление по запросу'); return false;">Подробнее</a></span>
+    </label>
+    <button>Дальше</button>
+  </form>
+</div>
 {% endblock %}

@@ -1,37 +1,54 @@
 {% extends "base.html" %}
-{% block title %}Админка MVP-0{% endblock %}
+{% block title %}Админка — WhA/Bever{% endblock %}
 {% block body %}
-<h1>Админка пилота</h1>
-<p>Пользователей: {{ users_n }} · <a href="/admin/export.csv?key={{ key }}">⬇ экспорт CSV (все пары для H1)</a></p>
+<div class="brand">
+  <div class="logo">Админка</div>
+  <div class="sub">пользователей: {{ users_n }}</div>
+</div>
+<p class="adm-top"><a href="/admin/export.csv?key={{ key }}">Экспорт CSV</a> — все пары для H1</p>
 
-<h2>Создать событие</h2>
-<form method="post" action="/admin/event" class="card">
-  <input type="hidden" name="key" value="{{ key }}">
-  <label>Название <input name="title" required placeholder="Квиз в баре, пятница"></label>
-  <label>Когда <input type="datetime-local" name="starts_at" required></label>
-  <label>Место <input name="place" placeholder="Бар «Хорошо», ул. Ленина 1"></label>
-  <label>Заметка <input name="note" placeholder="Команда 2–6 человек, вход 300 ₽"></label>
-  <label class="check"><input type="checkbox" name="is_paid"> платное</label>
-  <button>Создать</button>
-</form>
+<div class="paper">
+  <span class="tape"></span>
+  <div class="n" style="margin:0 0 5px">повесить листок на доску</div>
+  <form method="post" action="/admin/event">
+    <input type="hidden" name="key" value="{{ key }}">
+    <label class="fld">Название
+      <input name="title" required placeholder="Квиз в баре, пятница">
+    </label>
+    <label class="fld">Когда
+      <input type="datetime-local" name="starts_at" required>
+    </label>
+    <label class="fld">Место
+      <input name="place" placeholder="Бар «Хорошо», ул. Ленина 1">
+    </label>
+    <label class="fld">Заметка
+      <input name="note" placeholder="Команда 2–6 человек, вход 300 ₽">
+    </label>
+    <label class="check" style="font-size:13px"><input type="checkbox" name="is_paid"><span>платное</span></label>
+    <button class="small">Создать</button>
+  </form>
+</div>
 
-<h2>События</h2>
-<table>
-<tr><th>Когда</th><th>Название</th><th>«иду»</th><th>чек-ин</th><th>явка</th><th>зн. 0/1/2+</th><th>имена vs счётчик</th><th></th></tr>
 {% for e in events %}
-<tr>
-  <td>{{ e.starts_at|dt }}</td>
-  <td><b>{{ e.title }}</b></td>
-  <td>{{ stats[e.id].marks }}</td>
-  <td>{{ stats[e.id].checkins }}</td>
-  <td>{% if stats[e.id].turnout is not none %}{{ (stats[e.id].turnout * 100)|round(0)|int }}%{% endif %}</td>
-  <td>{{ stats[e.id].by_acq.get(0,0) }}/{{ stats[e.id].by_acq.get(1,0) }}/{{ stats[e.id].by_acq.get(2,0) }}</td>
-  <td>{% for v, d in stats[e.id].by_variant.items() %}{{ v }}: {{ d.came }}/{{ d.total }} {% endfor %}</td>
-  <td>
-    <a href="/qr-sheet/{{ e.id }}?key={{ key }}">QR-лист</a> ·
-    <a href="/steward/{{ e.id }}?key={{ key }}">стюард</a>
-  </td>
-</tr>
+<div class="paper">
+  <span class="pin {{ 'l' if loop.index is odd else 'r b' }}"></span>
+  <div class="d">{{ e.starts_at|dt }}</div>
+  <div class="t">{{ e.title }}</div>
+  <div class="chips">
+    <span class="chip">«иду» {{ stats[e.id].marks }}</span>
+    <span class="chip">чек-ин {{ stats[e.id].checkins }}</span>
+    {% if stats[e.id].turnout is not none %}
+    <span class="chip">явка {{ (stats[e.id].turnout * 100)|round(0)|int }}%</span>
+    {% endif %}
+    {% for v, d in stats[e.id].by_variant.items() %}
+    <span class="chip">{{ v }}: {{ d.came }}/{{ d.total }}</span>
+    {% endfor %}
+    <span class="chip">зн. {{ stats[e.id].by_acq.get(0, 0) }}/{{ stats[e.id].by_acq.get(1, 0) }}/{{ stats[e.id].by_acq.get(2, 0) }}+</span>
+  </div>
+  <div class="acts">
+    <a class="mini" href="/qr-sheet/{{ e.id }}?key={{ key }}">QR-лист</a>
+    <a class="mini" href="/steward/{{ e.id }}?key={{ key }}">Стюард</a>
+  </div>
+</div>
 {% endfor %}
-</table>
 {% endblock %}

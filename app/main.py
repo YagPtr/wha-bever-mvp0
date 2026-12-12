@@ -44,7 +44,49 @@ def fmt_dt(s):
         return s
 
 
-templates.env.filters["dt"] = fmt_dt
+# русский формат дат для интерфейса «доска объявлений»
+_WD = ("пн", "вт", "ср", "чт", "пт", "сб", "вс")
+_MO = ("янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек")
+
+
+def _dt(s):
+    try:
+        return datetime.fromisoformat(s)
+    except Exception:
+        return None
+
+
+def fmt_dtwd(s):
+    d = _dt(s)
+    return _WD[d.weekday()] if d else s
+
+
+def fmt_dtdm(s):
+    d = _dt(s)
+    return f"{d.day} {_MO[d.month - 1]}" if d else s
+
+
+def fmt_dtt(s):
+    d = _dt(s)
+    return d.strftime("%H:%M") if d else s
+
+
+def fmt_dtru(s):
+    d = _dt(s)
+    return f"{_WD[d.weekday()]} {d.day} {_MO[d.month - 1]}, {d:%H:%M}" if d else s
+
+
+def chel(n):
+    n = int(n)
+    if n % 10 == 1 and n % 100 != 11:
+        return "человек"
+    if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14:
+        return "человека"
+    return "человек"
+
+
+templates.env.filters.update({"dt": fmt_dt, "dtwd": fmt_dtwd, "dtdm": fmt_dtdm,
+                              "dtt": fmt_dtt, "dtru": fmt_dtru, "chel": chel})
 
 
 # ---------- вход и личная страница ----------
@@ -92,7 +134,8 @@ async def home(request: Request):
     try:
         now = datetime.now().isoformat(timespec="seconds")
         upcoming = conn.execute(
-            "SELECT * FROM events WHERE starts_at > ? ORDER BY starts_at", (now,)).fetchall()
+            """SELECT e.*, (SELECT COUNT(*) FROM marks m WHERE m.event_id=e.id) going_n
+               FROM events e WHERE starts_at > ? ORDER BY starts_at""", (now,)).fetchall()
         past = conn.execute(
             """SELECT e.*, EXISTS(SELECT 1 FROM marks m WHERE m.event_id=e.id AND m.user_id=?) marked
                FROM events e WHERE starts_at <= ? ORDER BY starts_at DESC""", (user["id"], now)).fetchall()
@@ -107,7 +150,7 @@ async def home(request: Request):
         conn.close()
     return templates.TemplateResponse("home.html", {
         "request": request, "user": user, "upcoming": upcoming, "past": past,
-        "surveys_due": surveys_due, "my_link": my_link})
+        "surveys_due": surveys_due, "my_link": my_link, "active_tab": "board"})
 
 
 # ---------- событие ----------
@@ -144,7 +187,8 @@ async def event_page(request: Request, event_id: int):
     return templates.TemplateResponse("event.html", {
         "request": request, "user": user, "ev": ev, "going": going,
         "my_mark": my_mark, "variant": variant or (my_mark["variant"] if my_mark else None),
-        "acq_names": acq_names, "show_names": show_names, "named": named})
+        "acq_names": acq_names, "show_names": show_names, "named": named,
+        "active_tab": "board"})
 
 
 @app.post("/event/{event_id}/mark")
@@ -204,7 +248,40 @@ async def checkin_page(event_id: int, request: Request):
     finally:
         conn.close()
     return templates.TemplateResponse("checkin.html", {
-        "request": request, "ev": ev, "state": state, "already": already})
+        "request": request, "user": user, "ev": ev, "state": state, "already": already})
+
+
+# ---------- мои события и профиль (вкладки нижнего меню) ----------
+
+@app.get("/mine", response_class=HTMLResponse)
+async def mine(request: Request):
+    user = current_user(request)
+    if not user:
+        return RedirectResponse("/start", status_code=303)
+    conn = db.get_db()
+    try:
+        now = datetime.now().isoformat(timespec="seconds")
+        rows = conn.execute(
+            """SELECT e.*, EXISTS(SELECT 1 FROM checkins c WHERE c.event_id=e.id AND c.user_id=?) came
+               FROM events e JOIN marks m ON m.event_id=e.id
+               WHERE m.user_id=? ORDER BY e.starts_at""", (user["id"], user["id"])).fetchall()
+    finally:
+        conn.close()
+    upcoming = [e for e in rows if e["starts_at"] > now]
+    past = list(reversed([e for e in rows if e["starts_at"] <= now]))
+    return templates.TemplateResponse("mine.html", {
+        "request": request, "user": user, "upcoming": upcoming, "past": past,
+        "active_tab": "mine"})
+
+
+@app.get("/profile", response_class=HTMLResponse)
+async def profile(request: Request):
+    user = current_user(request)
+    if not user:
+        return RedirectResponse("/start", status_code=303)
+    return templates.TemplateResponse("profile.html", {
+        "request": request, "user": user,
+        "my_link": f"{BASE_URL}/j/{user['token']}", "active_tab": "profile"})
 
 
 # ---------- опрос ----------

@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Мои события — WhA/Bever{% endblock %}
+{% block body %}
+<div class="brand">
+  <div class="logo">Мои</div>
+  <div class="sub">куда записался и где был</div>
+</div>
+
+{% for e in upcoming %}
+<a class="paper" href="/event/{{ e.id }}">
+  <span class="tape"></span>
+  <div class="d">{{ e.starts_at|dtru }}</div>
+  <div class="t">{{ e.title }}</div>
+  <div class="n" style="margin-top:5px">записан</div>
+</a>
+{% else %}
+<p class="mut" style="margin:16px 4px">Пока никуда не записался — загляни на доску.</p>
+{% endfor %}
+
+{% if past %}
+<div class="gone" style="margin-top:16px">
+  <div class="h">Уже прошли:</div>
+  {% for e in past %}
+  <div class="rowline"><a href="/event/{{ e.id }}" style="color:inherit">{{ e.title }}</a>,
+  {{ e.starts_at|dtdm }} — {% if e.came %}<b>был, отмечен</b>{% else %}не отмечался на входе{% endif %}</div>
+  {% endfor %}
+</div>
+{% endif %}
+
+<div class="sticky">
+  <div class="n" style="margin:0 0 3px">как это работает</div>
+  <p style="margin:4px 0;font-size:13.5px">
+  Записался на событие — на входе сканируешь QR, и посещение отмечается.
+  </p>
+</div>
+{% endblock %}
