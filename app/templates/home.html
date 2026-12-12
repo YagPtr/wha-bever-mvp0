@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Привет, {{ user.name }}!</h1>
+
+{% if surveys_due %}
+<div class="alert">
+  <b>Пара вопросов по прошлым событиям</b>
+  {% for s in surveys_due %}
+  <form method="post" action="/survey/{{ s.id }}" class="card survey">
+    <b>{{ s.title }}</b>
+    <label>Был(а)?
+      <select name="attended"><option value="false">нет</option><option value="true">да</option></select>
+    </label>
+    <label>Договаривался(ась) заранее, до сервиса?
+      <select name="arranged"><option value="2">не помню</option><option value="0">нет</option><option value="1">да</option></select>
+    </label>
+    <label>Если да — где?
+      <input name="arranged_where" placeholder="мессенджер / лично / …" maxlength="60">
+    </label>
+    <button>Отправить</button>
+  </form>
+  {% endfor %}
+</div>
+{% endif %}
+
+<h2>Скоро</h2>
+{% for e in upcoming %}
+<a class="event" href="/event/{{ e.id }}">
+  <div class="when">{{ e.starts_at|dt }}</div>
+  <div class="title">{{ e.title }}</div>
+  <div class="place">{{ e.place }}{% if e.is_paid %} · платное{% endif %}</div>
+</a>
+{% else %}
+<p class="muted">Пока пусто — события появятся на этой неделе.</p>
+{% endfor %}
+
+{% if past %}
+<h2>Прошли</h2>
+{% for e in past %}
+<a class="event past" href="/event/{{ e.id }}">
+  <div class="when">{{ e.starts_at|dt }}</div>
+  <div class="title">{{ e.title }}{% if e.marked %} · ты отмечался{% endif %}</div>
+</a>
+{% endfor %}
+{% endif %}
+
+<div class="card mylink">
+  <b>Твоя личная ссылка</b> (сохраните — вход без пароля):<br>
+  <code>{{ my_link }}</code>
+</div>
+{% endblock %}

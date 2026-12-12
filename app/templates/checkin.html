@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="checkin">
+<h1>{{ ev.title }}</h1>
+<div class="meta">{{ ev.starts_at|dt }} · {{ ev.place }}</div>
+
+{% if state == 'done' %}
+  <div class="big-ok">✓ Ты на событии. Хорошего вечера!</div>
+{% elif already %}
+  <div class="big-ok">✓ Отметка уже стоит</div>
+{% elif state == 'marked' %}
+  {# не должен случаться (отмечаем сразу), оставлено для надёжности #}
+  <form method="get"><button class="big">Я пришёл</button></form>
+{% elif state == 'not_marked' %}
+  <div class="card">
+    Ты не отмечался «иду» на это событие. Отметь приход — это поможет понять, собралась ли компания:
+    <form method="get"><button class="big">Я пришёл</button></form>
+  </div>
+{% else %}
+  <div class="card">
+    Чтобы отметиться, открой свою <b>личную ссылку</b> (из чата пилота) на этом телефоне, потом вернись по QR ещё раз.
+    Или подойди к организатору — он отметит вручную.
+  </div>
+{% endif %}
+</div>
+{% endblock %}

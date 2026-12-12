@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Стюард — {{ ev.title }}{% endblock %}
+{% block body %}
+<h1>Отметка пришедших — {{ ev.title }}</h1>
+<p class="muted">Режим организатора. Нажимай на человека, когда он на входе.</p>
+{% for r in rows %}
+<form method="post" action="/steward/{{ ev.id }}/mark" class="steward-row {{ 'came' if r.came }}">
+  <input type="hidden" name="user_id" value="{{ r.id }}">
+  <input type="hidden" name="key" value="{{ key }}">
+  <button {% if r.came %}disabled{% endif %}>{{ r.name }}{% if r.came %} ✓ пришёл{% endif %}</button>
+</form>
+{% else %}
+<p>Никто ещё не отметился «иду».</p>
+{% endfor %}
+{% endblock %}

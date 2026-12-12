@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Админка MVP-0{% endblock %}
+{% block body %}
+<h1>Админка пилота</h1>
+<p>Пользователей: {{ users_n }} · <a href="/admin/export.csv?key={{ key }}">⬇ экспорт CSV (все пары для H1)</a></p>
+
+<h2>Создать событие</h2>
+<form method="post" action="/admin/event" class="card">
+  <input type="hidden" name="key" value="{{ key }}">
+  <label>Название <input name="title" required placeholder="Квиз в баре, пятница"></label>
+  <label>Когда <input type="datetime-local" name="starts_at" required></label>
+  <label>Место <input name="place" placeholder="Бар «Хорошо», ул. Ленина 1"></label>
+  <label>Заметка <input name="note" placeholder="Команда 2–6 человек, вход 300 ₽"></label>
+  <label class="check"><input type="checkbox" name="is_paid"> платное</label>
+  <button>Создать</button>
+</form>
+
+<h2>События</h2>
+<table>
+<tr><th>Когда</th><th>Название</th><th>«иду»</th><th>чек-ин</th><th>явка</th><th>зн. 0/1/2+</th><th>имена vs счётчик</th><th></th></tr>
+{% for e in events %}
+<tr>
+  <td>{{ e.starts_at|dt }}</td>
+  <td><b>{{ e.title }}</b></td>
+  <td>{{ stats[e.id].marks }}</td>
+  <td>{{ stats[e.id].checkins }}</td>
+  <td>{% if stats[e.id].turnout is not none %}{{ (stats[e.id].turnout * 100)|round(0)|int }}%{% endif %}</td>
+  <td>{{ stats[e.id].by_acq.get(0,0) }}/{{ stats[e.id].by_acq.get(1,0) }}/{{ stats[e.id].by_acq.get(2,0) }}</td>
+  <td>{% for v, d in stats[e.id].by_variant.items() %}{{ v }}: {{ d.came }}/{{ d.total }} {% endfor %}</td>
+  <td>
+    <a href="/qr-sheet/{{ e.id }}?key={{ key }}">QR-лист</a> ·
+    <a href="/steward/{{ e.id }}?key={{ key }}">стюард</a>
+  </td>
+</tr>
+{% endfor %}
+</table>
+{% endblock %}

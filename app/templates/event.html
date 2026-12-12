@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block body %}
+<a href="/" class="back">← назад</a>
+<h1>{{ ev.title }}</h1>
+<div class="meta">{{ ev.starts_at|dt }} · {{ ev.place }}{% if ev.is_paid %} · платное{% endif %}</div>
+{% if ev.note %}<p class="note">{{ ev.note }}</p>{% endif %}
+
+<div class="going card">
+  {% if going|length == 0 %}
+    <p>Пока никто не отметился. Будь первым — и позови своих:</p>
+  {% elif show_names and acq_names %}
+    <p><b>Идут твои знакомые:</b> {{ acq_names|join(', ') }}
+    {% if going|length > acq_names|length %} и ещё {{ going|length - acq_names|length }}{% endif %}</p>
+  {% else %}
+    <p><b>Идут: {{ going|length }} {{ 'человек' if going|length == 1 else 'человек' }}</b></p>
+  {% endif %}
+</div>
+
+{% if not my_mark %}
+  <form method="post" action="/event/{{ ev.id }}/mark">
+    <button class="big">Я тоже иду</button>
+  </form>
+  {% if variant == 'counter' and going %}<p class="muted small">Сегодня видно только число идущих.</p>{% endif %}
+{% else %}
+  <div class="ok">Ты отметился «иду» ✓</div>
+
+  <div class="card">
+    <b>Кого из идущих знаешь лично?</b>
+    <form method="post" action="/event/{{ ev.id }}/know">
+      {% for g in going %}
+      <label class="check">
+        <input type="checkbox" name="known" value="{{ g.id }}" {% if g.id in named %}checked{% endif %}
+               {% if not g.consent %}disabled{% endif %}>
+        {{ g.name }}{% if not g.consent %} (не показывается){% endif %}
+      </label>
+      {% endfor %}
+      {% if going %}<button>Сохранить</button>{% endif %}
+    </form>
+  </div>
+
+  <div class="card invite">
+    <b>Позови своих</b> — отправь им событие:
+    <span class="share" onclick="navigator.share ? navigator.share({title:'{{ ev.title }}', url: location.origin + '/event/{{ ev.id }}'}) : navigator.clipboard.writeText(location.origin + '/event/{{ ev.id }}')">поделиться 🔗</span>
+  </div>
+{% endif %}
+{% endblock %}
