@@ -1,0 +1,88 @@
+# -*- coding: utf-8 -*-
+"""База данных MVP-0: SQLite, файл wha.db рядом с приложением."""
+import os
+import sqlite3
+
+DB_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "wha.db")
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    token TEXT UNIQUE NOT NULL,
+    name TEXT NOT NULL,
+    consent INTEGER NOT NULL DEFAULT 0,
+    created TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    starts_at TEXT NOT NULL,
+    place TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    is_paid INTEGER NOT NULL DEFAULT 0,
+    created TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS marks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    acq_count INTEGER,              -- 0/1/2+ знакомых среди идущих на момент отметки
+    variant TEXT,                   -- 'names' | 'counter' | NULL (не было знакомых)
+    num_going INTEGER,              -- сколько всего шло на момент отметки
+    created TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(event_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS assignments (      -- A/B: назначается при открытии события, если есть знакомые среди идущих
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    variant TEXT NOT NULL,
+    created TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(event_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS acquaintances (    -- «кого знаешь лично» (граф строится из ответов)
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,        -- кто ответил
+    known_user_id INTEGER NOT NULL,  -- кого назвал
+    created TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(event_id, user_id, known_user_id)
+);
+CREATE TABLE IF NOT EXISTS checkins (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    source TEXT NOT NULL,            -- 'qr' | 'steward' | 'survey'
+    created TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(event_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS surveys (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    attended INTEGER NOT NULL,       -- 1 да / 0 нет
+    arranged INTEGER NOT NULL DEFAULT 2,  -- 0 нет, 1 да, 2 не помню
+    arranged_where TEXT NOT NULL DEFAULT '',
+    created TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(event_id, user_id)
+);
+"""
+
+
+def get_db():
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    return conn
+
+
+def init_db():
+    conn = get_db()
+    conn.executescript(SCHEMA)
+    conn.commit()
+    conn.close()
+
+
+if __name__ == "__main__":
+    init_db()
+    print("База инициализирована:", DB_PATH)
