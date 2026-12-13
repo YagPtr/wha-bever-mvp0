@@ -3,6 +3,10 @@
    Палитра: песочная стена, кремовая бумага, чернила, синий маркер (действие),
    красный маркер (акценты), зелёный (успех). Без градиентных украшений. */
 
+/* Плавные переходы между страницами (View Transitions API): поддерживают свежие
+   Chrome/Edge/Safari; в остальных браузерах — обычная навигация, ничего не ломается. */
+@view-transition{navigation:auto}
+
 @font-face{font-family:'Rubik';font-style:normal;font-weight:400 900;font-display:swap;
   src:url('fonts/Rubik-cyrillic.woff2') format('woff2');
   unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
@@ -55,9 +59,10 @@ a{color:var(--blue)}
 /* ---------- листки ---------- */
 
 .paper{background:var(--paper);border:1px solid #E7E0CD;border-radius:5px;
-  box-shadow:var(--sh-paper);padding:15px 16px;margin:15px 0;position:relative;display:block}
-.wall > *:nth-child(odd) ~ .paper:nth-of-type(odd){transform:rotate(-.35deg)}
-.wall > *:nth-child(even) ~ .paper:nth-of-type(even){transform:rotate(.4deg)}
+  box-shadow:var(--sh-paper);padding:15px 16px;margin:15px 0;position:relative;display:block;
+  rotate:var(--tilt,0deg);transition:translate .18s ease,box-shadow .18s ease}
+.wall > *:nth-child(odd) ~ .paper:nth-of-type(odd){--tilt:-.35deg}
+.wall > *:nth-child(even) ~ .paper:nth-of-type(even){--tilt:.4deg}
 .tape{position:absolute;top:-10px;left:50%;width:78px;height:20px;
   transform:translateX(-50%) rotate(-2.5deg);background:rgba(243,211,116,.48);
   box-shadow:0 1px 2px rgba(74,60,24,.15)}
@@ -75,6 +80,7 @@ a{color:var(--blue)}
 .paper .p{font-size:13px;color:var(--mut);margin-top:3px}
 .paper .n{font:700 19px 'Caveat',cursive;color:var(--blue);margin-top:7px}
 a.paper{color:inherit;text-decoration:none}
+a.paper:hover{translate:0 -2.5px;box-shadow:0 2px 3px rgba(74,60,24,.10),0 14px 30px rgba(74,60,24,.17)}
 a.paper:hover .t{text-decoration:underline;text-underline-offset:3px}
 
 .date-red{font:700 27px 'Caveat',cursive;color:var(--red);line-height:1;margin:2px 0 5px}
@@ -85,7 +91,9 @@ a.paper:hover .t{text-decoration:underline;text-underline-offset:3px}
   color:#5E553E;padding:5px 11px 6px;border-radius:999px;margin:0 5px 5px 0}
 
 .sticky{background:var(--sticky);border-radius:3px;box-shadow:var(--sh-paper);
-  padding:15px 16px 13px;margin:17px 6px 15px 2px;transform:rotate(1.3deg);position:relative}
+  padding:15px 16px 13px;margin:17px 6px 15px 2px;--tilt:1.3deg;rotate:1.3deg;
+  position:relative;transition:rotate .25s ease}
+.sticky:hover{rotate:2deg}
 .sticky::before{content:'';position:absolute;top:0;left:8px;right:8px;height:12px;
   background:rgba(74,60,24,.07);border-radius:0 0 40% 40%}
 .sticky .t{font:700 16px 'Rubik',sans-serif;margin:2px 0 4px}
@@ -117,8 +125,8 @@ h1.ev{font:800 22px/1.2 'Rubik',sans-serif;letter-spacing:-.2px;margin:4px 0 2px
 /* счётчик «палочки» маркером */
 .tally{display:inline-flex;gap:6.5px;align-items:center;height:32px;margin:5px 0 3px;flex-wrap:wrap}
 .tally i{width:3.6px;height:28px;background:var(--red);border-radius:3px}
-.tally i:nth-child(odd){transform:rotate(4deg)}
-.tally i:nth-child(even){transform:rotate(-3deg)}
+.tally i:nth-child(odd){rotate:4deg}
+.tally i:nth-child(even){rotate:-3deg}
 .tally i.gap{margin-left:10px}
 .tally-n{font:700 22px 'Caveat',cursive;color:var(--red);margin-left:10px}
 
@@ -130,7 +138,7 @@ label.check input{appearance:none;-webkit-appearance:none;width:20px;height:20px
 label.check input:hover{border-color:var(--ink)}
 label.check input:checked{background:var(--sticky);border-color:var(--ink)}
 label.check input:checked::after{content:'✓';font:700 17px 'Caveat',cursive;
-  color:var(--red);transform:rotate(-6deg)}
+  color:var(--red);rotate:-6deg}
 label.check input:disabled{opacity:.45;cursor:not-allowed}
 label.check span small{color:var(--mut);font-size:12px}
 
@@ -139,15 +147,17 @@ label.check span small{color:var(--mut);font-size:12px}
 button,.btn{display:block;width:100%;background:var(--blue);color:#fff;border:0;
   border-radius:13px;padding:14px 18px;font:600 15.5px 'Rubik',sans-serif;cursor:pointer;
   margin:14px 0 4px;text-align:center;text-decoration:none;
-  box-shadow:0 6px 16px rgba(36,86,166,.28);transition:background .15s,transform .05s}
+  box-shadow:0 6px 16px rgba(36,86,166,.28);
+  transition:background .15s,translate .16s ease,box-shadow .16s ease}
 button:hover{background:var(--blue-d)}
-button:active{transform:translateY(1.5px)}
+button:not(:disabled):hover{translate:0 -1px;box-shadow:0 9px 20px rgba(36,86,166,.30)}
+button:active{translate:0 1.5px}
 button.big{padding:16px 18px;font-size:17px}
 button.small{display:inline-block;width:auto;padding:10px 20px;font-size:14px;margin:10px 0 2px}
 button.ghost{background:transparent;color:var(--ink);border:2px solid var(--ink);
   box-shadow:none;font-weight:600}
 button.ghost:hover{background:rgba(38,34,27,.06)}
-button.ghost:active{transform:translateY(1px)}
+button.ghost:active{translate:0 1px}
 button:disabled{opacity:.5;cursor:default}
 
 label.fld{display:block;margin:11px 0;font:500 12.5px 'Rubik',sans-serif;color:#5E5744}
@@ -170,7 +180,7 @@ code.link{font-family:ui-monospace,Consolas,'Courier New',monospace;font-size:12
 .big-ok{text-align:center;padding:30px 0 12px}
 .big-ok .circ{width:66px;height:66px;border-radius:50%;border:4px solid var(--ok);
   color:var(--ok);font:700 36px 'Caveat',cursive;display:flex;align-items:center;
-  justify-content:center;margin:0 auto 12px;transform:rotate(-5deg);
+  justify-content:center;margin:0 auto 12px;rotate:-5deg;
   background:rgba(28,107,44,.06)}
 .big-ok h2{font:700 28px 'Caveat',cursive;margin:0 0 3px}
 .big-ok p{color:var(--mut);margin:0}
@@ -200,8 +210,53 @@ code.link{font-family:ui-monospace,Consolas,'Courier New',monospace;font-size:12
 .dock{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);
   width:calc(100% - 28px);max-width:404px;display:flex;gap:4px;padding:5px;
   background:rgba(255,254,249,.96);border:1px solid var(--line);border-radius:999px;
-  box-shadow:var(--sh-dock);z-index:5}
+  box-shadow:var(--sh-dock);z-index:5;view-transition-name:dock}
 .dock a{flex:1;text-align:center;padding:10px 0 11px;border-radius:999px;
-  font:600 13.5px 'Rubik',sans-serif;color:#8B8370;text-decoration:none;transition:color .15s}
+  font:600 13.5px 'Rubik',sans-serif;color:#8B8370;text-decoration:none;
+  transition:color .15s,background .2s,translate .15s}
 .dock a:hover{color:var(--ink)}
+.dock a:active{translate:0 1px}
 .dock a.on{background:var(--ink);color:var(--paper)}
+
+/* ---------- движение ----------
+   Появление листков, штамп чек-ина, росчерки счётчика. Анимируем отдельные
+   свойства translate/rotate/scale — они не затирают наклон листков и скотч.
+   Всё короткое (0,2–0,55 с) и отключается при системном «уменьшить движение». */
+
+/* листки приклеиваются к доске по очереди */
+@keyframes stick{from{opacity:0;translate:0 -18px;rotate:calc(var(--tilt,0deg) - 1.6deg)}
+  to{opacity:1;translate:0 0;rotate:var(--tilt,0deg)}}
+.wrap>*{animation:stick .55s cubic-bezier(.18,.75,.35,1.08) both}
+.wrap>*:nth-child(2){animation-delay:.05s}
+.wrap>*:nth-child(3){animation-delay:.10s}
+.wrap>*:nth-child(4){animation-delay:.16s}
+.wrap>*:nth-child(5){animation-delay:.22s}
+.wrap>*:nth-child(6){animation-delay:.28s}
+.wrap>*:nth-child(7){animation-delay:.34s}
+.wrap>*:nth-child(n+8){animation-delay:.40s}
+
+/* чек-ин: галочка впечатывается штампом, текст всплывает следом */
+@keyframes stamp{0%{scale:.25;opacity:0}55%{scale:1.18;opacity:1}100%{scale:1;opacity:1}}
+@keyframes rise{from{opacity:0;translate:0 9px}to{opacity:1;translate:0 0}}
+.big-ok .circ{animation:stamp .5s cubic-bezier(.2,.85,.3,1.25) .08s both}
+.big-ok h2{animation:rise .4s ease .22s both}
+.big-ok p{animation:rise .4s ease .32s both}
+
+/* палочки счётчика — прорисовываются росчерками маркера */
+@keyframes tdraw{from{scale:1 .05}to{scale:1 1}}
+.tally i{transform-origin:50% 0;animation:tdraw .32s cubic-bezier(.3,.65,.35,1) both}
+.tally i:nth-child(2){animation-delay:.07s}
+.tally i:nth-child(3){animation-delay:.14s}
+.tally i:nth-child(4){animation-delay:.21s}
+.tally i:nth-child(5){animation-delay:.28s}
+.tally i:nth-child(n+6){animation-delay:.35s}
+
+/* галочка «кого знаешь» ставится от руки */
+@keyframes pop{from{scale:.2;rotate:-26deg}to{scale:1;rotate:-6deg}}
+label.check input:checked::after{animation:pop .22s cubic-bezier(.2,.9,.35,1.35)}
+
+/* уважение к настройке «меньше движения»: всё практически мгновенно */
+@media (prefers-reduced-motion:reduce){
+  @view-transition{navigation:none}
+  *,*::before,*::after{animation-duration:1e-4s!important;transition-duration:1e-4s!important}
+}
