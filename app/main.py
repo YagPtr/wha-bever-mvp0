@@ -16,12 +16,31 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 templates = Jinja2Templates(directory=os.path.join(BASE_DIR, "templates"))
 
 ADMIN_KEY = os.environ.get("WHA_ADMIN_KEY", "change-me")
+STEWARD_KEY = os.environ.get("WHA_STEWARD_KEY", "")  # отдельный ключ стюардов у входа
 BASE_URL = os.environ.get("WHA_BASE_URL", "http://localhost:8000")
+
+
+def key_role(key):
+    """Права по ключу: 'admin' — всё; 'steward' — только отметки у входа; None — чужой."""
+    if key:
+        if secrets.compare_digest(key, ADMIN_KEY):
+            return "admin"
+        if STEWARD_KEY and secrets.compare_digest(key, STEWARD_KEY):
+            return "steward"
+    return None
+
+
+if ADMIN_KEY == "change-me":
+    print("!!! WHA_ADMIN_KEY не задана — ключ админки 'change-me'. "
+          "Для сервера ОБЯЗАТЕЛЬНО задать свою (README, «Деплой»).")
+if not STEWARD_KEY:
+    print("i  WHA_STEWARD_KEY не задана: стюарды пользуются админским ключом. "
+          "Если у входа стоят посторонние люди — завести отдельный ключ (README).")
 
 app = FastAPI(title="WhA/Bever MVP-0")
 app.mount("/static", StaticFiles(directory=os.path.join(BASE_DIR, "static")), name="static")
 
-db.init_db()  # идемпотентно: CREATE TABLE IF NOT EXISTS
+db.init_db()  # идемпотентно: CREATE TABLE IF NOT EXISTS + миграции
 
 
 # ---------- вспомогательное ----------
@@ -132,7 +151,9 @@ async def home(request: Request):
         return RedirectResponse("/start", status_code=303)
     conn = db.get_db()
     try:
-        now = datetime.now().isoformat(timespec="seconds")
+        # тот же формат, что у events.starts_at (пробел, а не «T») — иначе
+        # посимвольное сравнение строк в SQL ломается на дате события
+        now = datetime.now().isoformat(sep=" ", timespec="seconds")
         upcoming = conn.execute(
             """SELECT e.*, (SELECT COUNT(*) FROM marks m WHERE m.event_id=e.id) going_n
                FROM events e WHERE starts_at > ? ORDER BY starts_at""", (now,)).fetchall()
@@ -165,6 +186,7 @@ async def event_page(request: Request, event_id: int):
         ev = conn.execute("SELECT * FROM events WHERE id=?", (event_id,)).fetchone()
         if not ev:
             return PlainTextResponse("Событие не найдено", status_code=404)
+        is_past = ev["starts_at"] <= datetime.now().isoformat(sep=" ", timespec="seconds")
         going_rows = conn.execute(
             """SELECT u.id, u.name, u.consent FROM marks m JOIN users u ON u.id=m.user_id
                WHERE m.event_id=? ORDER BY m.created""", (event_id,)).fetchall()
@@ -188,7 +210,7 @@ async def event_page(request: Request, event_id: int):
         "request": request, "user": user, "ev": ev, "going": going,
         "my_mark": my_mark, "variant": variant or (my_mark["variant"] if my_mark else None),
         "acq_names": acq_names, "show_names": show_names, "named": named,
-        "active_tab": "board"})
+        "is_past": is_past, "active_tab": "board"})
 
 
 @app.post("/event/{event_id}/mark")
@@ -198,6 +220,13 @@ async def do_mark(event_id: int, request: Request):
         return RedirectResponse("/start", status_code=303)
     conn = db.get_db()
     try:
+        ev = conn.execute("SELECT starts_at FROM events WHERE id=?", (event_id,)).fetchone()
+        if not ev:  # событие не найдено — просто назад
+            return RedirectResponse("/", status_code=303)
+        if ev["starts_at"] <= datetime.now().isoformat(sep=" ", timespec="seconds"):
+            # на прошедшее нельзя отмечаться: условия эксперимента (число знакомых,
+            # размер потока) обязаны фиксироваться до исхода
+            return RedirectResponse(f"/event/{event_id}", status_code=303)
         logic.mark(conn, event_id, user["id"])
     finally:
         conn.close()
@@ -260,7 +289,7 @@ async def mine(request: Request):
         return RedirectResponse("/start", status_code=303)
     conn = db.get_db()
     try:
-        now = datetime.now().isoformat(timespec="seconds")
+        now = datetime.now().isoformat(sep=" ", timespec="seconds")
         rows = conn.execute(
             """SELECT e.*, EXISTS(SELECT 1 FROM checkins c WHERE c.event_id=e.id AND c.user_id=?) came
                FROM events e JOIN marks m ON m.event_id=e.id
@@ -289,7 +318,7 @@ async def profile(request: Request):
 @app.post("/survey/{event_id}")
 async def do_survey(event_id: int, request: Request,
                     attended: bool = Form(False), arranged: int = Form(2),
-                    arranged_where: str = Form("")):
+                    arranged_where: str = Form(""), home_area: str = Form("")):
     user = current_user(request)
     if not user:
         return RedirectResponse("/start", status_code=303)
@@ -300,11 +329,13 @@ async def do_survey(event_id: int, request: Request,
         if not m:  # опрос имеет смысл только для отметившихся
             return RedirectResponse("/", status_code=303)
         conn.execute(
-            """INSERT INTO surveys(event_id, user_id, attended, arranged, arranged_where)
-               VALUES (?,?,?,?,?)
+            """INSERT INTO surveys(event_id, user_id, attended, arranged, arranged_where, home_area)
+               VALUES (?,?,?,?,?,?)
                ON CONFLICT(event_id, user_id) DO UPDATE SET
-               attended=excluded.attended, arranged=excluded.arranged, arranged_where=excluded.arranged_where""",
-            (event_id, user["id"], 1 if attended else 0, arranged, arranged_where[:60]))
+               attended=excluded.attended, arranged=excluded.arranged,
+               arranged_where=excluded.arranged_where, home_area=excluded.home_area""",
+            (event_id, user["id"], 1 if attended else 0, arranged,
+             arranged_where[:60], home_area.strip()[:60]))
         conn.commit()
         # «да, был» в опросе — тоже сигнал прихода (кросс-проверка)
         if attended:
@@ -318,7 +349,8 @@ async def do_survey(event_id: int, request: Request,
 
 @app.get("/steward/{event_id}", response_class=HTMLResponse)
 async def steward(event_id: int, request: Request, key: str = ""):
-    if key != ADMIN_KEY:
+    role = key_role(key)
+    if role not in ("admin", "steward"):
         return PlainTextResponse("Неверный ключ", status_code=403)
     conn = db.get_db()
     try:
@@ -331,12 +363,13 @@ async def steward(event_id: int, request: Request, key: str = ""):
     finally:
         conn.close()
     return templates.TemplateResponse("steward.html",
-                                      {"request": request, "ev": ev, "rows": rows, "key": key})
+                                      {"request": request, "ev": ev, "rows": rows,
+                                       "key": key, "role": role})
 
 
 @app.post("/steward/{event_id}/mark")
 async def steward_mark(event_id: int, user_id: int = Form(...), key: str = Form(...)):
-    if key != ADMIN_KEY:
+    if key_role(key) not in ("admin", "steward"):
         return PlainTextResponse("Неверный ключ", status_code=403)
     conn = db.get_db()
     try:
@@ -372,9 +405,15 @@ async def admin_create_event(key: str = Form(...), title: str = Form(...),
         return PlainTextResponse("Неверный ключ", status_code=403)
     conn = db.get_db()
     try:
+        # datetime-local шлёт «ГГГГ-ММ-ДДTЧЧ:ММ»; нормализуем к формату базы
+        # «ГГГГ-ММ-ДД ЧЧ:ММ:СС» — тем же разделителем, что и «сейчас» в запросах
+        try:
+            starts_norm = datetime.fromisoformat(starts_at).strftime("%Y-%m-%d %H:%M:%S")
+        except ValueError:
+            starts_norm = starts_at.replace("T", " ") + ":00"
         conn.execute(
             "INSERT INTO events(title, starts_at, place, note, is_paid) VALUES (?,?,?,?,?)",
-            (title.strip()[:120], starts_at.replace("T", " ") + ":00",
+            (title.strip()[:120], starts_norm,
              place.strip()[:120], note.strip()[:300], 1 if is_paid else 0))
         conn.commit()
     finally:

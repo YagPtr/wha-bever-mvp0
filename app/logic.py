@@ -40,19 +40,31 @@ def get_or_assign_variant(conn, event_id, user_id):
         return row["variant"]
     variant = random.choice(["names", "counter"])
     conn.execute(
-        "INSERT INTO assignments(event_id, user_id, variant) VALUES (?,?,?)",
+        """INSERT INTO assignments(event_id, user_id, variant) VALUES (?,?,?)
+           ON CONFLICT(event_id, user_id) DO NOTHING""",
         (event_id, user_id, variant),
     )
     conn.commit()
-    return variant
+    # при гонке двух вкладок побеждает первая вставка — перечитываем
+    row = conn.execute(
+        "SELECT variant FROM assignments WHERE event_id=? AND user_id=?",
+        (event_id, user_id),
+    ).fetchone()
+    return row["variant"]
 
 
 def mark(conn, event_id, user_id):
-    """Отметка «иду»: фиксирует число знакомых, размер потока и вариант показа."""
+    """Отметка «иду»: фиксирует число знакомых, размер потока и вариант показа.
+    Вариант здесь только ЧИТАЕТСЯ: назначение происходит при открытии страницы —
+    иначе можно увидеть счётчик, а в данные попасть в группу «имена»."""
     acq = acquaintances_going(conn, event_id, user_id)
     n_going = len(going_user_ids(conn, event_id))
     acq_count = min(len(acq), 2) if acq else 0
-    variant = get_or_assign_variant(conn, event_id, user_id)
+    row = conn.execute(
+        "SELECT variant FROM assignments WHERE event_id=? AND user_id=?",
+        (event_id, user_id),
+    ).fetchone()
+    variant = row["variant"] if row else None
     conn.execute(
         """INSERT INTO marks(event_id, user_id, acq_count, variant, num_going)
            VALUES (?,?,?,?,?)
@@ -91,17 +103,22 @@ def event_stats(conn, event_id):
 
 
 def export_csv(conn):
-    """Пары «пользователь × событие» — готовый датасет для проверки H1."""
+    """Пары «пользователь × событие» — готовый датасет для проверки H1.
+    Ковариаты методики (время события, платность, место, район, «где договорились»)
+    едут в конце, чтобы порядок старых колонок не менялся."""
     out = io.StringIO()
     w = csv.writer(out)
     w.writerow(["event_id", "event_title", "user_id", "user_name",
                 "marked_at", "variant", "acq_count", "num_going_at_mark",
-                "checkin_source", "checkin_at", "survey_attended", "arranged_outside"])
+                "checkin_source", "checkin_at", "survey_attended", "arranged_outside",
+                "event_starts_at", "is_paid", "place", "arranged_where", "home_area"])
     rows = conn.execute(
         """SELECT m.event_id, e.title, m.user_id, u.name, m.created AS marked_at,
                   m.variant, m.acq_count, m.num_going,
                   c.source AS checkin_source, c.created AS checkin_at,
-                  s.attended AS survey_attended, s.arranged AS arranged_outside
+                  s.attended AS survey_attended, s.arranged AS arranged_outside,
+                  e.starts_at AS event_starts_at, e.is_paid, e.place,
+                  s.arranged_where, s.home_area
            FROM marks m
            JOIN events e ON e.id = m.event_id
            JOIN users u ON u.id = m.user_id
@@ -112,5 +129,8 @@ def export_csv(conn):
     for r in rows:
         w.writerow([r["event_id"], r["title"], r["user_id"], r["name"],
                     r["marked_at"], r["variant"], r["acq_count"], r["num_going"],
-                    r["checkin_source"], r["checkin_at"], r["survey_attended"], r["arranged_outside"]])
-    return out.getvalue()
+                    r["checkin_source"], r["checkin_at"], r["survey_attended"], r["arranged_outside"],
+                    r["event_starts_at"], r["is_paid"], r["place"],
+                    r["arranged_where"], r["home_area"]])
+    # BOM — чтобы Excel сразу открывал кириллицу правильно (pandas BOM тоже переваривает)
+    return "﻿" + out.getvalue()

@@ -22,9 +22,13 @@
     <span class="nm">пока никто</span>
     <div class="rest">Будь первым — и позови своих.</div>
   </div>
+  {% if is_past %}
+  <p class="mut" style="margin:12px 4px">Событие прошло — отметки «иду» уже закрыты.</p>
+  {% else %}
   <form method="post" action="/event/{{ ev.id }}/mark">
     <button class="big">Я тоже иду</button>
   </form>
+  {% endif %}
 
 {% elif not my_mark %}
   {% if show_names and acq_names %}
@@ -45,13 +49,20 @@
     <div class="rest">имён сегодня не видно — только число</div>
   </div>
   {% endif %}
+  {% if is_past %}
+  <p class="mut" style="margin:12px 4px">Событие прошло — отметки «иду» уже закрыты.</p>
+  {% else %}
   <form method="post" action="/event/{{ ev.id }}/mark">
     <button class="big">Я тоже иду</button>
   </form>
+  {% endif %}
 
 {% else %}
   <div class="ok-note">✓ ты записан</div>
 
+  {% if is_past %}
+  <p class="mut" style="margin:10px 4px">Событие прошло — списки закрыты.</p>
+  {% else %}
   <p class="invite">Отметь, кого из идущих знаешь лично:</p>
   <div class="paper" style="margin-top:9px">
     <span class="pin l"></span>
@@ -72,5 +83,6 @@
           onclick="navigator.share ? navigator.share({title:'{{ ev.title }}', url: location.origin + '/event/{{ ev.id }}'}) : navigator.clipboard.writeText(location.origin + '/event/{{ ev.id }}')">
     Отправить или скопировать ссылку
   </button>
+  {% endif %}
 {% endif %}
 {% endblock %}

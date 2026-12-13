@@ -9,7 +9,7 @@
 {% if state == 'done' %}
   <div class="big-ok">
     <div class="circ">✓</div>
-    <h2>Ты на событии</h2>
+    <h2>{{ user.name }}, ты на событии</h2>
     <p>{{ ev.title }}. Хорошего вечера!</p>
   </div>
 
@@ -17,18 +17,7 @@
   <div class="big-ok">
     <div class="circ">✓</div>
     <h2>Отметка уже стоит</h2>
-    <p>{{ ev.title }}</p>
-  </div>
-
-{% elif state == 'marked' %}
-  <div class="paper">
-    <span class="tape"></span>
-    <div class="t" style="font-size:19px">{{ ev.title }}</div>
-    <div class="p">{{ ev.starts_at|dtru }}{% if ev.place %}, {{ ev.place }}{% endif %}</div>
-    <p style="margin:10px 0 0">Одно нажатие — и посещение отмечено.</p>
-    <form method="get">
-      <button class="big">Я пришёл</button>
-    </form>
+    <p>Для <b>{{ user.name }}</b> по событию «{{ ev.title }}».</p>
   </div>
 
 {% elif state == 'not_marked' %}
@@ -36,11 +25,11 @@
     <span class="tape"></span>
     <div class="t" style="font-size:19px">{{ ev.title }}</div>
     <div class="p">{{ ev.starts_at|dtru }}{% if ev.place %}, {{ ev.place }}{% endif %}</div>
-    <p style="margin:10px 0 0">Ты не отмечался «иду» на это событие. Отметь приход —
-    это поможет понять, собралась ли компания.</p>
-    <form method="get">
-      <button class="big">Я пришёл</button>
-    </form>
+    <p style="margin:10px 0 0">QR открыт с телефона <b>{{ user.name }}</b>, но «иду» на это
+    событие здесь не отмечено — поэтому отметку посещения поставить нельзя.
+    Если это твой телефон: подойди к стюарду у входа, он отметит вручную.
+    В следующий раз отметься «иду» заранее по личной ссылке из чата пилота —
+    тогда QR отметит приход сам.</p>
   </div>
 
 {% else %}
@@ -50,7 +39,7 @@
     <div class="p">{{ ev.starts_at|dtru }}{% if ev.place %}, {{ ev.place }}{% endif %}</div>
     <p style="margin:10px 0 0">Чтобы отметиться, открой свою <b>личную ссылку</b>
     (из чата пилота) на этом телефоне, потом вернись по QR ещё раз.
-    Или подойди к организатору — он отметит вручную.</p>
+    Или подойди к стюарду — он отметит вручную.</p>
   </div>
 {% endif %}
 {% endblock %}

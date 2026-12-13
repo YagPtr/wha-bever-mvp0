@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Стюард — {{ ev.title }}{% endblock %}
 {% block body %}
-<a class="back" href="/admin?key={{ key }}">← в админку</a>
+{% if role == 'admin' %}<a class="back" href="/admin?key={{ key }}">← в админку</a>{% endif %}
 
 <div class="brand">
   <div class="logo">Кто на входе</div>
@@ -13,7 +13,7 @@
   <input type="hidden" name="user_id" value="{{ r.id }}">
   <input type="hidden" name="key" value="{{ key }}">
   <button class="srow {{ 'came' if r.came }}" {% if r.came %}disabled{% endif %}>
-    <b>{{ r.name }}</b>
+    <b>{{ r.name }} <small class="mut">#{{ r.id }}</small></b>
     <span class="mut" style="font-size:12px">{{ 'пришёл ✓' if r.came else '' }}</span>
   </button>
 </form>

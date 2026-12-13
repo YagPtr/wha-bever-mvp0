@@ -63,6 +63,7 @@ CREATE TABLE IF NOT EXISTS surveys (
     attended INTEGER NOT NULL,       -- 1 да / 0 нет
     arranged INTEGER NOT NULL DEFAULT 2,  -- 0 нет, 1 да, 2 не помню
     arranged_where TEXT NOT NULL DEFAULT '',
+    home_area TEXT NOT NULL DEFAULT '',   -- «откуда ехал»: район/станция (ковариата расстояния)
     created TEXT NOT NULL DEFAULT (datetime('now')),
     UNIQUE(event_id, user_id)
 );
@@ -79,6 +80,13 @@ def get_db():
 def init_db():
     conn = get_db()
     conn.executescript(SCHEMA)
+    # миграции баз, созданных до появления колонки (CREATE TABLE IF NOT EXISTS
+    # новую колонку в существующую таблицу не добавит)
+    for ddl in ("ALTER TABLE surveys ADD COLUMN home_area TEXT NOT NULL DEFAULT ''",):
+        try:
+            conn.execute(ddl)
+        except sqlite3.OperationalError:
+            pass  # колонка уже есть
     conn.commit()
     conn.close()
 

@@ -15,7 +15,7 @@ img{width:340px;height:340px;margin:24px auto}
   <h1>{{ ev.title }}</h1>
   <div class="meta">{{ ev.starts_at|dt }} · {{ ev.place }}</div>
   <img src="/qr/{{ ev.id }}.png" alt="QR чек-ина">
-  <div class="hint">Наведи камеру телефона и нажми «Я пришёл» — это отметка посещения пилота.<br>Нет камеры — подойди к организатору.</div>
+  <div class="hint">Наведи камеру телефона — отметка посещения встанет сама<br>(нужно заранее отметить «иду» по своей ссылке из чата).<br>Нет телефона или не отмечался — подойди к стюарду у входа.</div>
   <div class="hint noprint">{{ base_url }}/checkin/{{ ev.id }}</div>
 </div>
 <p class="noprint"><button onclick="print()">Печать (А4)</button> · <a href="/admin?key={{ key }}">в админку</a></p>
