@@ -31,7 +31,11 @@ CREATE TABLE IF NOT EXISTS marks (
     variant TEXT,                   -- 'names' | 'counter' | NULL (не было знакомых)
     num_going INTEGER,              -- сколько всего шло на момент отметки
     created TEXT NOT NULL DEFAULT (datetime('now')),
-    UNIQUE(event_id, user_id)
+    UNIQUE(event_id, user_id),
+    CHECK(acq_count IN (0, 1, 2) OR acq_count IS NULL),
+    CHECK(variant IN ('names', 'counter') OR variant IS NULL),
+    FOREIGN KEY(event_id) REFERENCES events(id),
+    FOREIGN KEY(user_id) REFERENCES users(id)
 );
 CREATE TABLE IF NOT EXISTS assignments (      -- A/B: назначается при открытии события, если есть знакомые среди идущих
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -39,7 +43,10 @@ CREATE TABLE IF NOT EXISTS assignments (      -- A/B: назначается п�
     user_id INTEGER NOT NULL,
     variant TEXT NOT NULL,
     created TEXT NOT NULL DEFAULT (datetime('now')),
-    UNIQUE(event_id, user_id)
+    UNIQUE(event_id, user_id),
+    CHECK(variant IN ('names', 'counter')),
+    FOREIGN KEY(event_id) REFERENCES events(id),
+    FOREIGN KEY(user_id) REFERENCES users(id)
 );
 CREATE TABLE IF NOT EXISTS acquaintances (    -- «кого знаешь лично» (граф строится из ответов)
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -47,7 +54,10 @@ CREATE TABLE IF NOT EXISTS acquaintances (    -- «кого знаешь лич�
     user_id INTEGER NOT NULL,        -- кто ответил
     known_user_id INTEGER NOT NULL,  -- кого назвал
     created TEXT NOT NULL DEFAULT (datetime('now')),
-    UNIQUE(event_id, user_id, known_user_id)
+    UNIQUE(event_id, user_id, known_user_id),
+    FOREIGN KEY(event_id) REFERENCES events(id),
+    FOREIGN KEY(user_id) REFERENCES users(id),
+    FOREIGN KEY(known_user_id) REFERENCES users(id)
 );
 CREATE TABLE IF NOT EXISTS checkins (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -55,7 +65,10 @@ CREATE TABLE IF NOT EXISTS checkins (
     user_id INTEGER NOT NULL,
     source TEXT NOT NULL,            -- 'qr' | 'steward' | 'survey'
     created TEXT NOT NULL DEFAULT (datetime('now')),
-    UNIQUE(event_id, user_id)
+    UNIQUE(event_id, user_id),
+    CHECK(source IN ('qr', 'steward', 'survey')),
+    FOREIGN KEY(event_id) REFERENCES events(id),
+    FOREIGN KEY(user_id) REFERENCES users(id)
 );
 CREATE TABLE IF NOT EXISTS surveys (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -66,7 +79,11 @@ CREATE TABLE IF NOT EXISTS surveys (
     arranged_where TEXT NOT NULL DEFAULT '',
     home_area TEXT NOT NULL DEFAULT '',   -- «откуда ехал»: район/станция (ковариата расстояния)
     created TEXT NOT NULL DEFAULT (datetime('now')),
-    UNIQUE(event_id, user_id)
+    UNIQUE(event_id, user_id),
+    CHECK(attended IN (0, 1)),
+    CHECK(arranged IN (0, 1, 2)),
+    FOREIGN KEY(event_id) REFERENCES events(id),
+    FOREIGN KEY(user_id) REFERENCES users(id)
 );
 """
 

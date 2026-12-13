@@ -165,7 +165,7 @@ input[type=text],input[type=datetime-local],input:not([type]),select{width:100%;
   padding:10px 12px;margin-top:5px;min-height:42px;
   border:1.5px solid #CFC6AD;border-radius:10px;background:#fff;color:var(--ink);
   font:400 14.5px 'Rubik',sans-serif;transition:border-color .15s}
-input:focus,select:focus{border-color:var(--ink);outline:none}
+input:focus,select:focus{border-color:var(--ink)}
 
 .ok-note{font:700 25px 'Caveat',cursive;color:var(--ok);
   border-bottom:2.5px solid rgba(28,107,44,.35);display:inline-block;margin:8px 0}

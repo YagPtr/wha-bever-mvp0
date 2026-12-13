@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Ошибка {{ code }} — WhA/Bever{% endblock %}
+{% block body %}
+<div class="brand">
+  <div class="logo">{{ code }}</div>
+  <div class="sub">не получилось открыть</div>
+</div>
+
+<div class="paper">
+  <span class="pin l"></span>
+  <div class="t" style="font-size:19px">{{ title }}</div>
+  {% if note %}<div class="p" style="margin-top:6px">{{ note }}</div>{% endif %}
+  <a class="btn" href="/" style="margin-top:12px">На доску</a>
+</div>
+{% endblock %}

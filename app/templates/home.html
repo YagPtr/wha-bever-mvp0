@@ -6,6 +6,14 @@
   <div class="n" style="margin-top:4px">привет, {{ user.name }}!</div>
 </div>
 
+{% if done %}
+<div class="paper">
+  <span class="tape"></span>
+  <div class="ok-note" style="margin:4px 0 6px">Спасибо, записал!</div>
+  <div class="p">Ответы помогают понять, собираются ли компании по-настоящему.</div>
+</div>
+{% endif %}
+
 {% if surveys_due %}
 <div class="sticky">
   <div class="n" style="margin:0 0 3px">Пара вопросов по прошедшим</div>
@@ -59,7 +67,7 @@
   <div class="h">Сняли с доски:</div>
   {% for e in past %}
   <div class="rowline"><a href="/event/{{ e.id }}" style="color:inherit">{{ e.title }}</a>,
-  {{ e.starts_at|dtdm }}{% if e.marked %} — <b>ты отмечался «иду»</b>{% endif %}</div>
+  {{ e.starts_at|dtdm }}{% if e.marked %} — <b>ты отмечал(а) «иду»</b>{% endif %}</div>
   {% endfor %}
 </div>
 {% endif %}

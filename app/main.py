@@ -1,8 +1,12 @@
 # -*- coding: utf-8 -*-
 """WhA/Bever MVP-0 — веб-страница пилота. FastAPI + SQLite."""
+import hashlib
+import hmac
+import io
 import json
 import os
 import secrets
+import time
 from datetime import datetime, timedelta, timezone
 
 import segno
@@ -21,6 +25,39 @@ STEWARD_KEY = os.environ.get("WHA_STEWARD_KEY", "")  # отдельный клю
 BASE_URL = os.environ.get("WHA_BASE_URL", "http://localhost:8000")
 
 MSK = timezone(timedelta(hours=3))  # пилот — Москва; перехода на летнее время нет
+
+SESSION_TTL = 7 * 24 * 3600  # сессия админа/стюарда после входа на /login
+
+
+def _sign(payload):
+    return hmac.new(ADMIN_KEY.encode(), payload.encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def make_session(role):
+    exp = int(time.time()) + SESSION_TTL
+    payload = f"{role}:{exp}"
+    return f"{payload}:{_sign(payload)}"
+
+
+def session_role(request):
+    """Роль из подписанной cookie 'auth' (вход через /login). Подпись — HMAC
+    от админского ключа: подделать, не зная ключа, нельзя."""
+    parts = request.cookies.get("auth", "").split(":")
+    if len(parts) != 3:
+        return None
+    role, exp, sig = parts
+    if role not in ("admin", "steward") or not exp.isdigit() or int(exp) < time.time():
+        return None
+    if not hmac.compare_digest(sig, _sign(f"{role}:{exp}")):
+        return None
+    return role
+
+
+def role_of(request, key=""):
+    """Роль по ключу из URL (как раньше) ИЛИ по сессионной cookie."""
+    if key:
+        return key_role(key)
+    return session_role(request)
 
 
 def now_str():
@@ -70,10 +107,8 @@ def current_user(request: Request):
 
 
 def fmt_dt(s):
-    try:
-        return datetime.fromisoformat(s).strftime("%d.%m %H:%M")
-    except Exception:
-        return s
+    d = _dt(s)
+    return d.strftime("%d.%m %H:%M") if d else s
 
 
 # русский формат дат для интерфейса «доска объявлений»
@@ -95,7 +130,10 @@ def fmt_dtwd(s):
 
 def fmt_dtdm(s):
     d = _dt(s)
-    return f"{d.day} {_MO[d.month - 1]}" if d else s
+    if not d:
+        return s
+    yr = f" {d.year}" if d.year != datetime.now(MSK).year else ""  # год — если не текущий
+    return f"{d.day} {_MO[d.month - 1]}{yr}"
 
 
 def fmt_dtt(s):
@@ -123,16 +161,66 @@ templates.env.filters.update({"dt": fmt_dt, "dtwd": fmt_dtwd, "dtdm": fmt_dtdm,
                               "tojson": lambda s: json.dumps(s, ensure_ascii=False)})
 
 
+def err_page(request, code, title, note=""):
+    return templates.TemplateResponse(request, "error.html",
+                                      {"code": code, "title": title, "note": note},
+                                      status_code=code)
+
+
 # ---------- вход и личная страница ----------
 
 @app.get("/start", response_class=HTMLResponse)
 async def start(request: Request, next: str = ""):
-    return templates.TemplateResponse("start.html", {"request": request, "next": next})
+    return templates.TemplateResponse(request, "start.html", {"next": next})
 
 
 def _safe_next(next_url):
     """Возврат после входа: только внутренние пути, внешний адрес не подставляем."""
     return next_url if next_url.startswith("/") and not next_url.startswith("//") else "/"
+
+
+@app.get("/login", response_class=HTMLResponse)
+async def login_page(request: Request, next: str = ""):
+    return templates.TemplateResponse(request, "login.html", {"next": next, "error": False})
+
+
+@app.post("/login")
+async def login_post(request: Request, key: str = Form(""), next: str = ""):
+    """Вход админа/стюарда ключом — ставит сессию, чтобы ключ не жил в URL."""
+    role = key_role(key)
+    if not role:
+        return templates.TemplateResponse(request, "login.html",
+                                          {"next": next, "error": True}, status_code=403)
+    resp = RedirectResponse(_safe_next(next), status_code=303)
+    resp.set_cookie("auth", make_session(role), max_age=SESSION_TTL, httponly=True,
+                    secure=BASE_URL.startswith("https"))
+    return resp
+
+
+@app.post("/logout")
+async def logout():
+    resp = RedirectResponse("/login", status_code=303)
+    resp.delete_cookie("auth")
+    return resp
+
+
+@app.post("/rotate")
+async def rotate_link(request: Request):
+    """Смена личной ссылки: старый токен перестаёт работать (отзыв при утечке)."""
+    user = current_user(request)
+    if not user:
+        return RedirectResponse("/start", status_code=303)
+    new_token = secrets.token_urlsafe(12)
+    conn = db.get_db()
+    try:
+        conn.execute("UPDATE users SET token=? WHERE id=?", (new_token, user["id"]))
+        conn.commit()
+    finally:
+        conn.close()
+    resp = RedirectResponse("/profile", status_code=303)
+    resp.set_cookie("t", new_token, max_age=30 * 24 * 3600, httponly=True,
+                    secure=BASE_URL.startswith("https"))
+    return resp
 
 
 @app.post("/join")
@@ -167,7 +255,7 @@ async def personal_link(token: str):
 
 
 @app.get("/", response_class=HTMLResponse)
-async def home(request: Request):
+async def home(request: Request, done: str = ""):
     user = current_user(request)
     if not user:
         return RedirectResponse("/start", status_code=303)
@@ -193,9 +281,8 @@ async def home(request: Request):
         my_link = f"{BASE_URL}/j/{user['token']}"
     finally:
         conn.close()
-    return templates.TemplateResponse("home.html", {
-        "request": request, "user": user, "upcoming": upcoming, "past": past,
-        "surveys_due": surveys_due, "my_link": my_link, "active_tab": "board"})
+    return templates.TemplateResponse(request, "home.html", {"user": user, "upcoming": upcoming, "past": past,
+        "surveys_due": surveys_due, "my_link": my_link, "done": done, "active_tab": "board"})
 
 
 # ---------- событие ----------
@@ -209,7 +296,7 @@ async def event_page(request: Request, event_id: int):
     try:
         ev = conn.execute("SELECT * FROM events WHERE id=?", (event_id,)).fetchone()
         if not ev:
-            return PlainTextResponse("Событие не найдено", status_code=404)
+            return err_page(request, 404, "Событие не найдено")
         is_past = ev["starts_at"] <= now_str()
         going_rows = conn.execute(
             """SELECT u.id, u.name, u.consent FROM marks m JOIN users u ON u.id=m.user_id
@@ -231,8 +318,7 @@ async def event_page(request: Request, event_id: int):
     show_names = (variant == "names") or bool(my_mark)  # после отметки список виден всем (для вопроса «кого знаешь»)
     # имена несогласившихся не показываем нигде (серверная проверка согласия)
     acq_names = [g["name"] for g in going if g["id"] in acq_ids and g["consent"]]
-    return templates.TemplateResponse("event.html", {
-        "request": request, "user": user, "ev": ev, "going": going,
+    return templates.TemplateResponse(request, "event.html", {"user": user, "ev": ev, "going": going,
         "my_mark": my_mark, "variant": variant or (my_mark["variant"] if my_mark else None),
         "acq_names": acq_names, "show_names": show_names, "named": named,
         "is_past": is_past, "active_tab": "board"})
@@ -290,7 +376,7 @@ async def checkin_page(event_id: int, request: Request):
     try:
         ev = conn.execute("SELECT * FROM events WHERE id=?", (event_id,)).fetchone()
         if not ev:
-            return PlainTextResponse("Событие не найдено", status_code=404)
+            return err_page(request, 404, "Событие не найдено")
         state, already = "no_user", False
         if user:
             m = conn.execute("SELECT * FROM marks WHERE event_id=? AND user_id=?",
@@ -304,8 +390,7 @@ async def checkin_page(event_id: int, request: Request):
                 already, state = True, "done"
     finally:
         conn.close()
-    return templates.TemplateResponse("checkin.html", {
-        "request": request, "user": user, "ev": ev, "state": state, "already": already})
+    return templates.TemplateResponse(request, "checkin.html", {"user": user, "ev": ev, "state": state, "already": already})
 
 
 # ---------- мои события и профиль (вкладки нижнего меню) ----------
@@ -326,8 +411,7 @@ async def mine(request: Request):
         conn.close()
     upcoming = [e for e in rows if e["starts_at"] > now]
     past = list(reversed([e for e in rows if e["starts_at"] <= now]))
-    return templates.TemplateResponse("mine.html", {
-        "request": request, "user": user, "upcoming": upcoming, "past": past,
+    return templates.TemplateResponse(request, "mine.html", {"user": user, "upcoming": upcoming, "past": past,
         "active_tab": "mine"})
 
 
@@ -336,8 +420,7 @@ async def profile(request: Request):
     user = current_user(request)
     if not user:
         return RedirectResponse("/start", status_code=303)
-    return templates.TemplateResponse("profile.html", {
-        "request": request, "user": user,
+    return templates.TemplateResponse(request, "profile.html", {"user": user,
         "my_link": f"{BASE_URL}/j/{user['token']}", "active_tab": "profile"})
 
 
@@ -370,41 +453,43 @@ async def do_survey(event_id: int, request: Request,
             logic.checkin(conn, event_id, user["id"], "survey")
     finally:
         conn.close()
-    return RedirectResponse("/", status_code=303)
+    return RedirectResponse("/?done=1", status_code=303)
 
 
 # ---------- стюард (ручная отметка организатором) ----------
 
 @app.get("/steward/{event_id}", response_class=HTMLResponse)
 async def steward(event_id: int, request: Request, key: str = ""):
-    role = key_role(key)
+    role = role_of(request, key)
     if role not in ("admin", "steward"):
-        return PlainTextResponse("Неверный ключ", status_code=403)
+        return err_page(request, 403, "Неверный ключ", "Вход для организатора — на /login")
     conn = db.get_db()
     try:
         ev = conn.execute("SELECT * FROM events WHERE id=?", (event_id,)).fetchone()
         rows = conn.execute(
-            """SELECT u.id, u.name, m.created marked,
+            """SELECT u.id, u.name,
                       EXISTS(SELECT 1 FROM checkins c WHERE c.event_id=m.event_id AND c.user_id=m.user_id) came
-               FROM marks m JOIN users u ON u.id=m.user_id WHERE m.event_id=? ORDER BY u.name""",
+               FROM marks m JOIN users u ON u.id=m.user_id WHERE m.event_id=?""",
             (event_id,)).fetchall()
+        rows = sorted(rows, key=lambda r: (r["came"], r["name"]))  # ждём у входа — сверху
     finally:
         conn.close()
-    return templates.TemplateResponse("steward.html",
-                                      {"request": request, "ev": ev, "rows": rows,
+    return templates.TemplateResponse(request, "steward.html", {"ev": ev, "rows": rows,
                                        "key": key, "role": role})
 
 
 @app.post("/steward/{event_id}/mark")
-async def steward_mark(event_id: int, user_id: int = Form(...), key: str = Form(...)):
-    if key_role(key) not in ("admin", "steward"):
-        return PlainTextResponse("Неверный ключ", status_code=403)
+async def steward_mark(event_id: int, request: Request, user_id: int = Form(...),
+                         key: str = Form("")):
+    if role_of(request, key) not in ("admin", "steward"):
+        return err_page(request, 403, "Неверный ключ")
     conn = db.get_db()
     try:
         m = conn.execute("SELECT 1 FROM marks WHERE event_id=? AND user_id=?",
                          (event_id, user_id)).fetchone()
         if not m:  # отметка «иду» есть только у реальных участников — иначе накрутка явки
-            return PlainTextResponse("Пользователь не отмечался «иду» на это событие", status_code=404)
+            return err_page(request, 404, "Этот человек не отмечался «иду»",
+                            "Отметить можно только записавшихся на событие.")
         logic.checkin(conn, event_id, user_id, "steward")
     finally:
         conn.close()
@@ -415,8 +500,8 @@ async def steward_mark(event_id: int, user_id: int = Form(...), key: str = Form(
 
 @app.get("/admin", response_class=HTMLResponse)
 async def admin(request: Request, key: str = ""):
-    if key_role(key) != "admin":
-        return PlainTextResponse("Неверный ключ. /admin?key=...", status_code=403)
+    if role_of(request, key) != "admin":
+        return err_page(request, 403, "Неверный ключ", "Вход для организатора — на /login")
     conn = db.get_db()
     try:
         events = conn.execute("SELECT * FROM events ORDER BY starts_at DESC").fetchall()
@@ -424,17 +509,16 @@ async def admin(request: Request, key: str = ""):
         users_n = conn.execute("SELECT COUNT(*) c FROM users").fetchone()["c"]
     finally:
         conn.close()
-    return templates.TemplateResponse("admin.html",
-                                      {"request": request, "key": key, "events": events,
+    return templates.TemplateResponse(request, "admin.html", {"key": key, "events": events,
                                        "stats": stats, "users_n": users_n, "base_url": BASE_URL})
 
 
 @app.post("/admin/event")
-async def admin_create_event(key: str = Form(...), title: str = Form(...),
+async def admin_create_event(request: Request, key: str = Form(...), title: str = Form(...),
                              starts_at: str = Form(...), place: str = Form(""),
                              note: str = Form(""), is_paid: bool = Form(False)):
-    if key_role(key) != "admin":
-        return PlainTextResponse("Неверный ключ", status_code=403)
+    if role_of(request, key) != "admin":
+        return err_page(request, 403, "Неверный ключ")
     conn = db.get_db()
     try:
         # datetime-local шлёт «ГГГГ-ММ-ДДTЧЧ:ММ»; нормализуем к формату базы
@@ -456,28 +540,27 @@ async def admin_create_event(key: str = Form(...), title: str = Form(...),
 @app.get("/qr/{event_id}.png")
 async def qr_png(event_id: int):
     url = f"{BASE_URL}/checkin/{event_id}"
-    buf = io_buf = __import__("io").BytesIO()
+    buf = io.BytesIO()
     segno.make(url, error="m").save(buf, scale=10, border=2, kind="png")
     return Response(content=buf.getvalue(), media_type="image/png")
 
 
 @app.get("/qr-sheet/{event_id}", response_class=HTMLResponse)
 async def qr_sheet(event_id: int, request: Request, key: str = ""):
-    if key_role(key) != "admin":
-        return PlainTextResponse("Неверный ключ", status_code=403)
+    if role_of(request, key) != "admin":
+        return err_page(request, 403, "Неверный ключ")
     conn = db.get_db()
     try:
         ev = conn.execute("SELECT * FROM events WHERE id=?", (event_id,)).fetchone()
     finally:
         conn.close()
-    return templates.TemplateResponse("qr_sheet.html",
-                                      {"request": request, "ev": ev, "key": key, "base_url": BASE_URL})
+    return templates.TemplateResponse(request, "qr_sheet.html", {"ev": ev, "key": key, "base_url": BASE_URL})
 
 
 @app.post("/admin/event/{event_id}/hide")
-async def admin_toggle_hide(event_id: int, key: str = Form(...)):
-    if key_role(key) != "admin":
-        return PlainTextResponse("Неверный ключ", status_code=403)
+async def admin_toggle_hide(event_id: int, request: Request, key: str = Form("")):
+    if role_of(request, key) != "admin":
+        return err_page(request, 403, "Неверный ключ")
     conn = db.get_db()
     try:
         conn.execute("UPDATE events SET is_hidden = 1 - is_hidden WHERE id=?", (event_id,))
@@ -487,10 +570,86 @@ async def admin_toggle_hide(event_id: int, key: str = Form(...)):
     return RedirectResponse(f"/admin?key={key}", status_code=303)
 
 
+@app.get("/admin/users", response_class=HTMLResponse)
+async def admin_users(request: Request, key: str = ""):
+    if role_of(request, key) != "admin":
+        return err_page(request, 403, "Неверный ключ")
+    conn = db.get_db()
+    try:
+        users = conn.execute(
+            """SELECT u.id, u.name, u.consent, u.created,
+                      (SELECT COUNT(*) FROM marks m WHERE m.user_id=u.id) marks_n,
+                      (SELECT COUNT(*) FROM checkins c WHERE c.user_id=u.id) checkins_n
+               FROM users u ORDER BY u.id DESC""").fetchall()
+    finally:
+        conn.close()
+    return templates.TemplateResponse(request, "admin_users.html",
+                                      {"key": key, "users": users})
+
+
+@app.post("/admin/user/{user_id}/delete")
+async def admin_delete_user(user_id: int, request: Request, key: str = Form("")):
+    """«Удаление по запросу» — обещано на экране согласия. Вычищаем всё,
+    включая рёбра графа в обе стороны."""
+    if role_of(request, key) != "admin":
+        return err_page(request, 403, "Неверный ключ")
+    conn = db.get_db()
+    try:
+        conn.execute("DELETE FROM marks WHERE user_id=?", (user_id,))
+        conn.execute("DELETE FROM checkins WHERE user_id=?", (user_id,))
+        conn.execute("DELETE FROM surveys WHERE user_id=?", (user_id,))
+        conn.execute("DELETE FROM assignments WHERE user_id=?", (user_id,))
+        conn.execute("DELETE FROM acquaintances WHERE user_id=? OR known_user_id=?",
+                     (user_id, user_id))
+        conn.execute("DELETE FROM users WHERE id=?", (user_id,))
+        conn.commit()
+    finally:
+        conn.close()
+    return RedirectResponse(f"/admin/users?key={key}", status_code=303)
+
+
+@app.get("/admin/event/{event_id}/edit", response_class=HTMLResponse)
+async def admin_edit_event_page(event_id: int, request: Request, key: str = ""):
+    if role_of(request, key) != "admin":
+        return err_page(request, 403, "Неверный ключ")
+    conn = db.get_db()
+    try:
+        ev = conn.execute("SELECT * FROM events WHERE id=?", (event_id,)).fetchone()
+    finally:
+        conn.close()
+    if not ev:
+        return err_page(request, 404, "Событие не найдено")
+    return templates.TemplateResponse(request, "admin_edit.html", {"key": key, "ev": ev})
+
+
+@app.post("/admin/event/{event_id}/edit")
+async def admin_edit_event(event_id: int, request: Request, key: str = Form(""),
+                           title: str = Form(...), starts_at: str = Form(...),
+                           place: str = Form(""), note: str = Form(""),
+                           is_paid: bool = Form(False)):
+    """Правка опечаток в листке — без удаления отметок."""
+    if role_of(request, key) != "admin":
+        return err_page(request, 403, "Неверный ключ")
+    try:
+        starts_norm = datetime.fromisoformat(starts_at).strftime("%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        starts_norm = starts_at.replace("T", " ") + ":00"
+    conn = db.get_db()
+    try:
+        conn.execute(
+            """UPDATE events SET title=?, starts_at=?, place=?, note=?, is_paid=? WHERE id=?""",
+            (title.strip()[:120], starts_norm, place.strip()[:120],
+             note.strip()[:300], 1 if is_paid else 0, event_id))
+        conn.commit()
+    finally:
+        conn.close()
+    return RedirectResponse(f"/admin?key={key}", status_code=303)
+
+
 @app.get("/admin/export.csv")
-async def admin_export(key: str = ""):
-    if key_role(key) != "admin":
-        return PlainTextResponse("Неверный ключ", status_code=403)
+async def admin_export(request: Request, key: str = ""):
+    if role_of(request, key) != "admin":
+        return err_page(request, 403, "Неверный ключ")
     conn = db.get_db()
     try:
         csv_text = logic.export_csv(conn)

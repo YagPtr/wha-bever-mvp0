@@ -17,7 +17,7 @@
   <input type="hidden" name="key" value="{{ key }}">
   <button class="srow {{ 'came' if r.came }}" {% if r.came %}disabled{% endif %}>
     <b>{{ r.name }} <small class="mut">#{{ r.id }}</small></b>
-    <span class="mut" style="font-size:12px">{{ 'пришёл ✓' if r.came else '' }}</span>
+    <span class="mut" style="font-size:12px">{{ 'на месте ✓' if r.came else '' }}</span>
   </button>
 </form>
 {% else %}

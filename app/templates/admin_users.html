@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Люди пилота — WhA/Bever{% endblock %}
+{% block body %}
+<a class="back" href="/admin?key={{ key }}">← в админку</a>
+
+<div class="brand">
+  <div class="logo">Люди пилота</div>
+  <div class="sub">удаление по запросу — из чата пилота, в течение суток</div>
+</div>
+
+{% for u in users %}
+<div class="paper">
+  <span class="pin {{ 'l' if loop.index is odd else 'r b' }}"></span>
+  <div class="t">#{{ u.id }} {{ u.name }} {% if not u.consent %}<span class="mut">(без согласия)</span>{% endif %}</div>
+  <div class="chips">
+    <span class="chip">«иду» {{ u.marks_n }}</span>
+    <span class="chip">чек-ин {{ u.checkins_n }}</span>
+    <span class="chip">с {{ u.created|dt }}</span>
+  </div>
+  <div class="acts">
+    <form method="post" action="/admin/user/{{ u.id }}/delete"
+          onsubmit="return confirm('Удалить {{ u.name }} и все его следы (отметки, знакомства, опросы)?')">
+      <input type="hidden" name="key" value="{{ key }}">
+      <button class="mini" style="display:inline-block;font:600 12.5px 'Rubik',sans-serif;color:var(--red);border:1.5px solid var(--red);border-radius:999px;padding:5px 13px 6px;margin:9px 6px 0 0;background:none;cursor:pointer">удалить по запросу</button>
+    </form>
+  </div>
+</div>
+{% else %}
+<p class="mut" style="margin:14px 4px">Пока никого.</p>
+{% endfor %}
+{% endblock %}

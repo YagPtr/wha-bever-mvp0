@@ -5,7 +5,8 @@
   <div class="logo">Админка</div>
   <div class="sub">пользователей: {{ users_n }}</div>
 </div>
-<p class="adm-top"><a href="/admin/export.csv?key={{ key }}">Экспорт CSV</a> — все пары для H1</p>
+<p class="adm-top"><a href="/admin/export.csv?key={{ key }}">Экспорт CSV</a> — все пары для H1 ·
+<a href="/admin/users?key={{ key }}">люди пилота</a> — удаление по запросу</p>
 
 <div class="paper">
   <span class="tape"></span>
@@ -49,6 +50,7 @@
   <div class="acts">
     <a class="mini" href="/qr-sheet/{{ e.id }}?key={{ key }}">QR-лист</a>
     <a class="mini" href="/steward/{{ e.id }}?key={{ key }}">Стюард</a>
+    <a class="mini" href="/admin/event/{{ e.id }}/edit?key={{ key }}">Править</a>
     <form method="post" action="/admin/event/{{ e.id }}/hide" style="display:inline">
       <input type="hidden" name="key" value="{{ key }}">
       <button class="mini" style="display:inline-block;font:600 12.5px 'Rubik',sans-serif;color:var(--blue);border:1.5px solid var(--blue);border-radius:999px;padding:5px 13px 6px;margin:9px 6px 0 0;background:none;cursor:pointer">

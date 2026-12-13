@@ -456,7 +456,7 @@ def test_checkin_survey_yes_source(core):
     mark(u1, ev)
     make_past(ev)
     r = u1.post(f"/survey/{ev}", data={"attended": "true", "arranged": "2"})
-    assert r.status_code == 303 and r.headers["location"] == "/"
+    assert r.status_code == 303 and r.headers["location"] == "/?done=1"
     assert q1("SELECT * FROM checkins")["source"] == "survey"
 
 
@@ -999,3 +999,169 @@ def test_join_next_redirect_and_guard(core):
     r2 = TestClient(core, follow_redirects=False).post(
         "/join", data={"name": "Оля", "consent": "on", "next": "http://evil.example"})
     assert r2.headers["location"] == "/"          # внешний адрес не подставляем
+
+
+# =====================================================================
+# «Негорящий» backlog: сессии, rotate, удаление, правка событий, UI-мелочи
+# =====================================================================
+
+# ---------- 20. вход организатора сессией (/login) ----------
+
+def test_login_session_for_admin(core):
+    create_event(core, "Квиз")
+    anon = TestClient(core, follow_redirects=False)
+    r = anon.get("/login")
+    assert r.status_code == 200 and "Ключ" in r.text
+    r = anon.post("/login", data={"key": ADMIN_KEY})
+    assert r.status_code == 303 and "auth=" in r.headers.get("set-cookie", "")
+    # сессия открывает админку без ключа в URL
+    assert anon.get("/admin").status_code == 200
+    assert anon.get("/admin/users").status_code == 200
+    assert anon.get("/admin/export.csv").status_code == 200
+    assert anon.get("/qr-sheet/1").status_code == 200
+
+
+def test_login_wrong_key_rejected(core):
+    anon = TestClient(core, follow_redirects=False)
+    r = anon.post("/login", data={"key": "nope"})
+    assert r.status_code == 403
+    assert anon.get("/admin").status_code == 403
+
+
+def test_login_steward_session_limited(core):
+    ev = create_event(core, "Ролевое")
+    target = join(core, "Цель")
+    mark(target, ev)
+    anon = TestClient(core, follow_redirects=False)
+    anon.post("/login", data={"key": STEWARD_KEY, "next": f"/steward/{ev}"})
+    assert anon.get(f"/steward/{ev}").status_code == 200      # свой маршрут — ок
+    assert anon.get("/admin").status_code == 403                # чужие — нет
+    assert anon.get("/admin/export.csv").status_code == 403
+
+
+def test_logout_kills_session(core):
+    anon = TestClient(core, follow_redirects=False)
+    anon.post("/login", data={"key": ADMIN_KEY})
+    assert anon.get("/admin").status_code == 200
+    anon.post("/logout")
+    assert anon.get("/admin").status_code == 403
+
+
+def test_forged_session_cookie_rejected(core):
+    anon = TestClient(core, follow_redirects=False, cookies={"auth": "admin:9999999999:deadbeef"})
+    assert anon.get("/admin").status_code == 403
+
+
+# ---------- 21. смена личной ссылки ----------
+
+def test_rotate_link(core):
+    ev = create_event(core, "Квиз")
+    u1 = join(core, "Аня")
+    mark(u1, ev)
+    old_token = u1.cookies.get("t")
+    r = u1.post("/rotate")
+    assert r.status_code == 303 and r.headers["location"] == "/profile"
+    new_token = q1("SELECT token FROM users")["token"]
+    assert new_token != old_token
+    assert "t=" in r.headers.get("set-cookie", "")
+    # старая ссылка мертва, новая жива, данные на месте
+    anon = TestClient(core, follow_redirects=False)
+    assert anon.get(f"/j/{old_token}").headers["location"] == "/start"
+    anon2 = TestClient(core, follow_redirects=False)
+    r = anon2.get(f"/j/{new_token}")
+    assert r.headers["location"] == "/"
+    assert q1("SELECT COUNT(*) c FROM marks")["c"] == 1
+
+
+# ---------- 22. удаление пользователя по запросу ----------
+
+def test_delete_user_cascades_everywhere(core):
+    ev, u1, u2, u3 = build_graph(core)                 # рёбра u2~u1, u3~u1, u3~u2
+    make_past(ev)
+    u2.get(f"/checkin/{ev}")                           # qr-чекин u2
+    u3.post(f"/survey/{ev}", data={"attended": "true", "arranged": "0"})
+    u2_id = uid(u2)                                    # до удаления!
+
+    admin = TestClient(core, follow_redirects=True)
+    r = admin.post(f"/admin/user/{u2_id}/delete", data={"key": ADMIN_KEY})
+    assert r.status_code == 200
+    assert q("SELECT * FROM users WHERE id=?", (u2_id,)) == []
+    for tbl, col in (("marks", "user_id"), ("checkins", "user_id"), ("surveys", "user_id"),
+                     ("assignments", "user_id"), ("acquaintances", "user_id"),
+                     ("acquaintances", "known_user_id")):
+        assert q(f"SELECT * FROM {tbl} WHERE {col}=?", (u2_id,)) == [], tbl
+    # остальные живы: u1 и u3 остались с пользователями и рёбрами между собой
+    assert q1("SELECT COUNT(*) c FROM users")["c"] == 2
+    assert q1("""SELECT COUNT(*) c FROM acquaintances WHERE user_id=? AND known_user_id=?""",
+              (uid(u3), uid(u1)))["c"] == 1
+
+
+def test_delete_user_forbidden_for_steward(core):
+    u1 = join(core, "Аня")
+    r = TestClient(core, follow_redirects=False).post(
+        f"/admin/user/{uid(u1)}/delete", data={"key": STEWARD_KEY})
+    assert r.status_code == 403
+    assert q1("SELECT COUNT(*) c FROM users")["c"] == 1
+
+
+# ---------- 23. правка события ----------
+
+def test_edit_event(core):
+    ev = create_event(core, "Опечатка", starts_at="2099-01-01T19:00", place="Старое")
+    u1 = join(core, "Аня")
+    mark(u1, ev)
+    admin = TestClient(core, follow_redirects=True)
+    r = admin.get(f"/admin/event/{ev}/edit", params={"key": ADMIN_KEY})
+    assert r.status_code == 200 and "Опечатка" in r.text
+    admin.post(f"/admin/event/{ev}/edit", data={
+        "key": ADMIN_KEY, "title": "Квиз в баре", "starts_at": "2099-02-02T20:30",
+        "place": "Бар «Хорошо»", "note": "взять ручку"})
+    e = q1("SELECT * FROM events WHERE id=?", (ev,))
+    assert e["title"] == "Квиз в баре" and e["starts_at"] == "2099-02-02 20:30:00"
+    assert e["place"] == "Бар «Хорошо»"
+    assert q1("SELECT COUNT(*) c FROM marks")["c"] == 1      # отметки целы
+
+
+# ---------- 24. UI-мелочи из backlog ----------
+
+def test_survey_thanks_flash(core):
+    ev = create_event(core, "Квиз")
+    u1 = join(core, "Аня")
+    mark(u1, ev)
+    make_past(ev)
+    u1.post(f"/survey/{ev}", data={"attended": "true", "arranged": "0"})
+    r = u1.get("/?done=1")
+    assert "Спасибо, записал!" in r.text
+
+
+def test_year_shown_for_other_years(core):
+    ev = create_event(core, "Древний квиз", starts_at="2099-01-01T19:00")
+    u1 = join(core, "Аня")
+    mark(u1, ev)
+    r = u1.get("/")                                          # 2099-й — предстоящий lead
+    assert "янв 2099" in r.text                              # год — если не текущий
+
+
+def test_steward_waiting_first(core):
+    ev = create_event(core, "Очередь")
+    u1, u2 = join(core, "Аня"), join(core, "Максим")
+    mark(u1, ev)
+    mark(u2, ev)
+    u1.get(f"/checkin/{ev}")                                 # Аня пришла
+    admin = TestClient(core)
+    r = admin.get(f"/steward/{ev}", params={"key": ADMIN_KEY})
+    assert r.text.index("Максим") < r.text.index("Аня")      # непришедшие сверху
+    assert "на месте ✓" in r.text
+
+
+def test_error_page_styled(core):
+    u1 = join(core, "Аня")
+    r = u1.get("/event/99999")
+    assert r.status_code == 404
+    assert "text/html" in r.headers.get("content-type", "")
+    assert "Событие не найдено" in r.text and "На доску" in r.text
+
+
+def test_fresh_schema_has_foreign_keys(core):
+    assert q("PRAGMA foreign_key_list(marks)") != []
+    assert q("PRAGMA foreign_key_list(checkins)") != []

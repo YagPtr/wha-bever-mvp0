@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Правка события — WhA/Bever{% endblock %}
+{% block body %}
+<a class="back" href="/admin?key={{ key }}">← в админку</a>
+
+<div class="brand">
+  <div class="logo">Правка листка</div>
+  <div class="sub">отметки и чек-ины сохраняются</div>
+</div>
+
+<div class="paper">
+  <span class="tape"></span>
+  <form method="post" action="/admin/event/{{ ev.id }}/edit">
+    <input type="hidden" name="key" value="{{ key }}">
+    <label class="fld">Название
+      <input name="title" required maxlength="120" value="{{ ev.title }}">
+    </label>
+    <label class="fld">Когда
+      <input type="datetime-local" name="starts_at" required value="{{ ev.starts_at[:16] | replace(' ', 'T') }}">
+    </label>
+    <label class="fld">Место
+      <input name="place" maxlength="120" value="{{ ev.place }}">
+    </label>
+    <label class="fld">Заметка
+      <input name="note" maxlength="300" value="{{ ev.note }}">
+    </label>
+    <label class="check" style="font-size:13px"><input type="checkbox" name="is_paid" {% if ev.is_paid %}checked{% endif %}><span>платное</span></label>
+    <button class="small">Сохранить</button>
+  </form>
+</div>
+{% endblock %}
