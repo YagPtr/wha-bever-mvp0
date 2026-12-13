@@ -1,0 +1,609 @@
+# -*- coding: utf-8 -*-
+"""API/HTML-тесты WhA/Bever MVP-0 — только через fastapi.testclient.TestClient.
+
+Изоляция: каждый тест поднимает приложение на СВОЕЙ чистой базе во временной
+папке — reload(app.db) + подмена db.DB_PATH → reload(app.main) ДО создания
+TestClient (app.main читает ключи и BASE_URL при импорте). Боевой wha.db
+не открывается ни разу. Запуск (Windows, консоль в cp1251):
+
+    python -X utf8 -m pytest tests/ -v
+"""
+import csv
+import importlib
+import io
+import os
+import sqlite3
+from datetime import datetime, timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+
+import app.db  # безопасно: import лишь вычисляет DB_PATH, файл не открывается
+
+ADMIN_KEY = "t-admin-key"
+STEWARD_KEY = "t-steward-key"
+BASE_URL = "http://testlocal"
+PAST_DT = "2020-01-01 18:00:00"  # «событие давно прошло» — как в tests/simulate.py
+ROLES = {"admin": ADMIN_KEY, "steward": STEWARD_KEY, "чужой": "no-such-key"}
+
+CSV_HEADER = ["event_id", "event_title", "user_id", "user_name", "marked_at",
+              "variant", "acq_count", "num_going_at_mark", "checkin_source",
+              "checkin_at", "survey_attended", "arranged_outside",
+              "event_starts_at", "is_paid", "place", "arranged_where", "home_area"]
+
+
+# ---------- изоляция: свежая база на каждый тест ----------
+
+def _boot(db_file, monkeypatch):
+    """Перезагружает приложение на новую базу; возвращает FastAPI-объект."""
+    monkeypatch.setenv("WHA_ADMIN_KEY", ADMIN_KEY)
+    monkeypatch.setenv("WHA_STEWARD_KEY", STEWARD_KEY)
+    monkeypatch.setenv("WHA_BASE_URL", BASE_URL)
+    importlib.reload(app.db)                       # сброс пути к базе
+    monkeypatch.setattr(app.db, "DB_PATH", str(db_file))
+    main = importlib.import_module("app.main")     # ключи читаются при импорте
+    importlib.reload(main)                         # init_db() уже на временной базе
+    assert app.db.DB_PATH == str(db_file) and os.path.exists(db_file)
+    return main.app
+
+
+@pytest.fixture
+def core(tmp_path, monkeypatch):
+    """FastAPI-приложение на чистой базе в tmp_path (своя для каждого теста)."""
+    return _boot(tmp_path / "test.db", monkeypatch)
+
+
+# ---------- helpers: прямые запросы к текущей временной базе ----------
+
+def q(sql, params=()):
+    conn = sqlite3.connect(app.db.DB_PATH)
+    conn.row_factory = sqlite3.Row
+    try:
+        return conn.execute(sql, params).fetchall()
+    finally:
+        conn.close()
+
+
+def q1(sql, params=()):
+    return q(sql, params)[0]
+
+
+def run_sql(sql, params=()):
+    conn = sqlite3.connect(app.db.DB_PATH)
+    try:
+        conn.execute(sql, params)
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def future_dt(hours):
+    return (datetime.now() + timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M")
+
+
+def make_past(event_id):
+    """«Событие наступило и прошло» — переводим дату прямым SQL (как simulate.py)."""
+    run_sql("UPDATE events SET starts_at=? WHERE id=?", (PAST_DT, event_id))
+
+
+def join(app_obj, name, consent=True):
+    c = TestClient(app_obj, follow_redirects=False)
+    data = {"name": name}
+    if consent:
+        data["consent"] = "on"
+    r = c.post("/join", data=data)
+    assert r.status_code == 303 and r.headers["location"] == "/"
+    assert "t=" in r.headers.get("set-cookie", "")
+    return c
+
+
+def create_event(app_obj, title="Событие", starts_at=None, place="", note="",
+                 is_paid=False, key=ADMIN_KEY):
+    data = {"key": key, "title": title, "starts_at": starts_at or future_dt(24)}
+    if place:
+        data["place"] = place
+    if note:
+        data["note"] = note
+    if is_paid:
+        data["is_paid"] = "on"
+    admin = TestClient(app_obj, follow_redirects=False)
+    r = admin.post("/admin/event", data=data)
+    assert r.status_code == 303, r.text
+    return q1("SELECT id FROM events ORDER BY id DESC LIMIT 1")["id"]
+
+
+def uid(client):
+    token = client.cookies.get("t")
+    return q1("SELECT id FROM users WHERE token=?", (token,))["id"]
+
+
+def mark(client, event_id):
+    r = client.post(f"/event/{event_id}/mark")
+    assert r.status_code == 303 and r.headers["location"] == f"/event/{event_id}"
+
+
+def know(client, event_id, ids):
+    r = client.post(f"/event/{event_id}/know",
+                    data={"known": [str(i) for i in ids]})
+    assert r.status_code == 303
+
+
+def shown_variant(html):
+    """Какой вариант показан на странице события: names / counter / None."""
+    if "идут твои знакомые" in html:
+        return "names"
+    if "сколько идёт" in html:
+        return "counter"
+    return None
+
+
+def build_graph(app_obj):
+    """Три пользователя с графом знакомств (u2~u1, u3~u1, u3~u2) на своём событии."""
+    ev = create_event(app_obj, "Графовое")
+    u1, u2, u3 = join(app_obj, "Аня"), join(app_obj, "Максим"), join(app_obj, "Оля")
+    mark(u1, ev)
+    mark(u2, ev)
+    know(u2, ev, [uid(u1)])
+    mark(u3, ev)
+    know(u3, ev, [uid(u1), uid(u2)])
+    return ev, u1, u2, u3
+
+
+# ---------- 0. изоляция ----------
+
+def test_iso_two_dbs(tmp_path_factory, monkeypatch):
+    """Паттерн reload+tmp даёт изоляцию: две базы подряд, данные не пересекаются."""
+    dir1 = tmp_path_factory.mktemp("iso1")
+    dir2 = tmp_path_factory.mktemp("iso2")
+    app1 = _boot(dir1 / "a.db", monkeypatch)
+    c1 = TestClient(app1, follow_redirects=False)
+    c1.post("/join", data={"name": "Аня", "consent": "on"})
+    token1 = c1.cookies.get("t")
+
+    app2 = _boot(dir2 / "b.db", monkeypatch)
+    c2 = TestClient(app2, follow_redirects=False)
+    r = c2.get(f"/j/{token1}")                     # токен из базы 1 в базе 2 не действует
+    assert r.status_code == 303 and r.headers["location"] == "/start"
+    assert c2.get("/").status_code == 303           # и «/» без cookie → /start
+    c2.post("/join", data={"name": "Максим", "consent": "on"})
+
+    for db_file, expected in ((dir1 / "a.db", ["Аня"]), (dir2 / "b.db", ["Максим"])):
+        conn = sqlite3.connect(db_file)
+        names = [r[0] for r in conn.execute("SELECT name FROM users")]
+        conn.close()
+        assert names == expected
+
+
+# ---------- 1. вход ----------
+
+def test_join_creates_user_and_cookie(core):
+    c = join(core, "Аня")
+    token = c.cookies.get("t")
+    row = q1("SELECT * FROM users")
+    assert row["token"] == token and row["name"] == "Аня" and row["consent"] == 1
+    r = c.get("/")
+    assert r.status_code == 200 and "привет, Аня" in r.text
+
+
+def test_join_blank_name_becomes_guest(core):
+    join(core, "   ")
+    assert q1("SELECT name FROM users")["name"] == "Гость"
+
+
+def test_personal_link_valid(core):
+    u1 = join(core, "Аня")
+    token = u1.cookies.get("t")
+    anon = TestClient(core, follow_redirects=False)
+    r = anon.get(f"/j/{token}")
+    assert r.status_code == 303 and r.headers["location"] == "/"
+    assert f"t={token}" in r.headers.get("set-cookie", "")
+    r = anon.get("/")
+    assert r.status_code == 200 and "привет, Аня" in r.text
+
+
+def test_personal_link_garbage(core):
+    anon = TestClient(core, follow_redirects=False)
+    r = anon.get("/j/no-such-token-xyz")
+    assert r.status_code == 303 and r.headers["location"] == "/start"
+    assert "t=" not in r.headers.get("set-cookie", "")
+
+
+def test_home_without_cookie_redirects(core):
+    anon = TestClient(core, follow_redirects=False)
+    r = anon.get("/")
+    assert r.status_code == 303 and r.headers["location"] == "/start"
+
+
+# ---------- 2. события (админ) ----------
+
+def test_create_event_normalizes_date(core):
+    create_event(core, "  Квиз осень  ", starts_at="2099-01-01T19:00",
+                 place="Бар «Ромашка»", note="команда 2–6", is_paid=True)
+    e = q1("SELECT * FROM events")
+    assert e["starts_at"] == "2099-01-01 19:00:00"   # «T» → пробел, +»:00»
+    assert e["title"] == "Квиз осень"                # strip по краям
+    assert e["place"] == "Бар «Ромашка»" and e["note"] == "команда 2–6"
+    assert e["is_paid"] == 1
+
+
+def test_create_event_wrong_key(core):
+    admin = TestClient(core, follow_redirects=False)
+    r = admin.post("/admin/event",
+                   data={"key": "wrong", "title": "X", "starts_at": "2099-01-01T19:00"})
+    assert r.status_code == 403
+    assert q("SELECT * FROM events") == []
+
+
+def test_missing_event_404(core):
+    u1 = join(core, "Аня")
+    r = u1.get("/event/99999")
+    assert r.status_code == 404 and "Событие не найдено" in r.text
+    r = u1.post("/event/99999/mark")                 # POST по коду «просто назад»
+    assert r.status_code == 303 and r.headers["location"] == "/"
+    assert q("SELECT * FROM marks") == []
+    assert u1.get("/checkin/99999").status_code == 404
+
+
+# ---------- 3. регресс «день события» ----------
+
+def test_same_day_event_stays_upcoming(core):
+    """Событие «сегодня +3 часа»: весь день в предстоящих, опроса нет;
+    после перевода даты в прошлое опрос появляется."""
+    ev = create_event(core, "Настолки сегодня", starts_at=future_dt(3))
+    u1 = join(core, "Аня")
+    mark(u1, ev)
+
+    r = u1.get("/")
+    assert "Настолки сегодня" in r.text              # на доске в предстоящих
+    assert "Сняли с доски" not in r.text
+    assert "Пара вопросов" not in r.text             # опрос НЕ появился
+    r = u1.get("/mine")
+    assert "записан" in r.text and "Уже прошли" not in r.text
+
+    make_past(ev)
+    r = u1.get("/")
+    assert "Пара вопросов" in r.text and "Настолки сегодня" in r.text
+    assert "Сняли с доски" in r.text
+    r = u1.get("/mine")
+    assert "Уже прошли" in r.text
+
+
+# ---------- 4. «иду» ----------
+
+def test_mark_creates_pair(core):
+    ev = create_event(core, "Квиз")
+    u1 = join(core, "Аня")
+    mark(u1, ev)
+    m = q1("SELECT * FROM marks")
+    assert m["event_id"] == ev and m["user_id"] == uid(u1)
+    assert m["acq_count"] == 0 and m["num_going"] == 0 and m["variant"] is None
+    assert m["created"]
+
+
+def test_mark_no_duplicate(core):
+    ev = create_event(core, "Квиз")
+    u1 = join(core, "Аня")
+    mark(u1, ev)
+    mark(u1, ev)
+    assert len(q("SELECT * FROM marks")) == 1
+
+
+def test_mark_num_going_grows(core):
+    ev = create_event(core, "Квиз")
+    u1, u2 = join(core, "Аня"), join(core, "Максим")
+    mark(u1, ev)
+    r = u2.get(f"/event/{ev}")
+    assert "Идут: 1" in r.text and "имён сегодня не видно" in r.text
+    mark(u2, ev)
+    rows = {r["user_id"]: r for r in q("SELECT * FROM marks")}
+    assert rows[uid(u1)]["num_going"] == 0
+    assert rows[uid(u2)]["num_going"] == 1
+
+
+def test_mark_past_event_forbidden(core):
+    ev = create_event(core, "Квиз")
+    u1 = join(core, "Аня")
+    make_past(ev)
+    r = u1.post(f"/event/{ev}/mark")
+    assert r.status_code == 303 and r.headers["location"] == f"/event/{ev}"
+    assert q("SELECT * FROM marks") == []            # пара НЕ создаётся
+    r = u1.get(f"/event/{ev}")
+    assert "Я тоже иду" not in r.text                # формы нет
+    assert "отметки «иду» уже закрыты" in r.text
+
+
+# ---------- 5. «кого знаешь» ----------
+
+def test_know_creates_edge_no_dup(core):
+    ev = create_event(core, "Квиз")
+    u1, u2 = join(core, "Аня"), join(core, "Максим")
+    mark(u1, ev)
+    mark(u2, ev)
+    know(u2, ev, [uid(u1)])
+    know(u2, ev, [uid(u1)])                          # повтор — без дубля
+    rows = q("SELECT * FROM acquaintances")
+    assert len(rows) == 1
+    assert rows[0]["user_id"] == uid(u2) and rows[0]["known_user_id"] == uid(u1)
+
+
+def test_know_rejects_self_unknown_not_going(core):
+    ev = create_event(core, "Квиз")
+    u1, u2, u3, u4 = (join(core, n) for n in ("Аня", "Максим", "Оля", "Пётр"))
+    mark(u1, ev)
+    mark(u2, ev)
+    mark(u3, ev)                                     # u4 не отмечался
+    know(u3, ev, [uid(u3), uid(u1), 99999, uid(u4)])  # себя / валидный / мусор / не-идущий
+    rows = q("SELECT * FROM acquaintances")
+    assert [(r["user_id"], r["known_user_id"]) for r in rows] == [(uid(u3), uid(u1))]
+
+
+# ---------- 6. A/B ----------
+
+def test_ab_no_acquaintances_no_assignment(core):
+    ev = create_event(core, "Квиз")
+    u1, u2 = join(core, "Аня"), join(core, "Максим")
+    mark(u1, ev)
+    r = u2.get(f"/event/{ev}")
+    assert shown_variant(r.text) == "counter"        # знакомых нет — только счётчик
+    assert q("SELECT * FROM assignments") == []      # назначение не создаётся
+    mark(u2, ev)
+    assert q1("SELECT * FROM marks WHERE user_id=?", (uid(u2),))["variant"] is None
+
+
+def test_ab_assignment_stable_and_recorded(core):
+    _ev, u1, u2, _u3 = build_graph(core)
+    ev = create_event(core, "Целевое")
+    mark(u1, ev)                                     # знакомая u2 уже идёт
+    v1 = shown_variant(u2.get(f"/event/{ev}").text)
+    assert v1 in ("names", "counter")
+    a = q1("SELECT * FROM assignments")
+    assert a["event_id"] == ev and a["user_id"] == uid(u2) and a["variant"] == v1
+    v2 = shown_variant(u2.get(f"/event/{ev}").text)
+    assert v2 == v1                                  # повторное открытие — тот же вариант
+    mark(u2, ev)
+    assert q1("SELECT variant FROM marks WHERE event_id=? AND user_id=?",
+              (ev, uid(u2)))["variant"] == v1
+
+
+def test_ab_counter_seen_variant_stays_null(core):
+    """Видел счётчик (знакомых при открытии не было) → mark() пишет variant=NULL,
+    даже если знакомые отметились позже."""
+    _ev, u1, _u2, _u3 = build_graph(core)
+    ev = create_event(core, "Целевое")
+    mark(u1, ev)
+    u4 = join(core, "Пётр")                          # свежий, без графа
+    r = u4.get(f"/event/{ev}")
+    assert shown_variant(r.text) == "counter"
+    assert q("SELECT * FROM assignments WHERE user_id=?", (uid(u4),)) == []
+    # u4 обзаводится знакомством с u1 на ДРУГОМ событии — после просмотра счётчика
+    ev2 = create_event(core, "Второе")
+    mark(u1, ev2)
+    mark(u4, ev2)
+    know(u4, ev2, [uid(u1)])
+    # mark() на целевом событии БЕЗ повторного открытия страницы
+    mark(u4, ev)
+    m = q1("SELECT * FROM marks WHERE event_id=? AND user_id=?", (ev, uid(u4)))
+    assert m["variant"] is None                      # счётчик видел — вариант не назначен
+    assert m["acq_count"] == 1                       # знакомый на момент отметки уже есть
+    assert q("SELECT * FROM assignments WHERE event_id=? AND user_id=?",
+             (ev, uid(u4))) == []
+
+
+# ---------- 7. чек-ины ----------
+
+def test_checkin_auto_qr(core):
+    ev = create_event(core, "Квиз")
+    u1 = join(core, "Аня")
+    mark(u1, ev)
+    make_past(ev)
+    r = u1.get(f"/checkin/{ev}")
+    assert r.status_code == 200 and "ты на событии" in r.text
+    c = q1("SELECT * FROM checkins")
+    assert c["user_id"] == uid(u1) and c["source"] == "qr"
+
+
+def test_checkin_repeat_no_overwrite(core):
+    ev = create_event(core, "Квиз")
+    u1 = join(core, "Аня")
+    mark(u1, ev)
+    make_past(ev)
+    u1.get(f"/checkin/{ev}")
+    r = u1.get(f"/checkin/{ev}")                     # повторное открытие
+    assert "Отметка уже стоит" in r.text
+    rows = q("SELECT * FROM checkins")
+    assert len(rows) == 1 and rows[0]["source"] == "qr"
+
+
+def test_checkin_not_marked_writes_nothing(core):
+    ev = create_event(core, "Квиз")
+    u1, u2 = join(core, "Аня"), join(core, "Максим")
+    mark(u1, ev)
+    make_past(ev)
+    r = u2.get(f"/checkin/{ev}")                     # u2 не отмечался «иду»
+    assert "не отмечено" in r.text
+    assert q("SELECT * FROM checkins WHERE user_id=?", (uid(u2),)) == []
+
+
+def test_checkin_anonymous_no_user(core):
+    ev = create_event(core, "Квиз")
+    anon = TestClient(core, follow_redirects=False)
+    r = anon.get(f"/checkin/{ev}")
+    assert r.status_code == 200 and "личную ссылку" in r.text
+    assert q("SELECT * FROM checkins") == []
+
+
+def test_checkin_steward_source(core):
+    ev = create_event(core, "Квиз")
+    u1 = join(core, "Аня")
+    mark(u1, ev)
+    make_past(ev)
+    admin = TestClient(core, follow_redirects=False)
+    r = admin.post(f"/steward/{ev}/mark",
+                   data={"user_id": str(uid(u1)), "key": STEWARD_KEY})
+    assert r.status_code == 303 and r.headers["location"].startswith(f"/steward/{ev}")
+    assert q1("SELECT * FROM checkins")["source"] == "steward"
+
+
+def test_checkin_survey_yes_source(core):
+    ev = create_event(core, "Квиз")
+    u1 = join(core, "Аня")
+    mark(u1, ev)
+    make_past(ev)
+    r = u1.post(f"/survey/{ev}", data={"attended": "true", "arranged": "2"})
+    assert r.status_code == 303 and r.headers["location"] == "/"
+    assert q1("SELECT * FROM checkins")["source"] == "survey"
+
+
+def test_checkin_first_source_wins(core):
+    """qr раньше — стюард и опрос его не перезаписывают."""
+    ev = create_event(core, "Квиз")
+    u1 = join(core, "Аня")
+    mark(u1, ev)
+    make_past(ev)
+    u1.get(f"/checkin/{ev}")                                          # 1) qr
+    admin = TestClient(core, follow_redirects=False)
+    admin.post(f"/steward/{ev}/mark",
+               data={"user_id": str(uid(u1)), "key": STEWARD_KEY})     # 2) стюард
+    u1.post(f"/survey/{ev}", data={"attended": "true", "arranged": "2"})  # 3) опрос
+    rows = q("SELECT * FROM checkins")
+    assert len(rows) == 1 and rows[0]["source"] == "qr"
+
+
+# ---------- 8. опрос ----------
+
+def test_survey_requires_mark(core):
+    ev = create_event(core, "Квиз")
+    u1, u2 = join(core, "Аня"), join(core, "Максим")
+    mark(u1, ev)                                     # u2 не отмечался
+    make_past(ev)
+    r = u2.post(f"/survey/{ev}", data={"attended": "true", "arranged": "1"})
+    assert r.status_code == 303 and r.headers["location"] == "/"
+    assert q("SELECT * FROM surveys") == []
+    assert q("SELECT * FROM checkins WHERE user_id=?", (uid(u2),)) == []
+
+
+def test_survey_upsert(core):
+    ev = create_event(core, "Квиз")
+    u1 = join(core, "Аня")
+    mark(u1, ev)
+    make_past(ev)
+    assert "Пара вопросов" in u1.get("/").text       # опрос на доске
+    u1.post(f"/survey/{ev}", data={"attended": "true", "arranged": "1",
+                                   "arranged_where": "телеграм", "home_area": "Сокол"})
+    s = q1("SELECT * FROM surveys")
+    assert (s["attended"], s["arranged"], s["arranged_where"],
+            s["home_area"]) == (1, 1, "телеграм", "Сокол")
+    assert q1("SELECT source FROM checkins")["source"] == "survey"
+    assert "Пара вопросов" not in u1.get("/").text   # опрос ушёл с доски
+
+    u1.post(f"/survey/{ev}", data={"attended": "false", "arranged": "0",
+                                   "arranged_where": "", "home_area": "  Тушино  "})
+    rows = q("SELECT * FROM surveys")
+    assert len(rows) == 1                            # upsert, не дубль
+    s = rows[0]
+    assert s["attended"] == 0 and s["arranged"] == 0
+    assert s["home_area"] == "Тушино"                # strip и перезапись
+    assert q1("SELECT source FROM checkins")["source"] == "survey"  # чек-ин остался
+
+
+def test_survey_attended_false_no_checkin(core):
+    ev = create_event(core, "Квиз")
+    u1 = join(core, "Аня")
+    mark(u1, ev)
+    make_past(ev)
+    u1.post(f"/survey/{ev}", data={"attended": "false", "arranged": "2",
+                                   "home_area": "Сокол"})
+    assert q1("SELECT attended FROM surveys")["attended"] == 0
+    assert q("SELECT * FROM checkins") == []
+
+
+# ---------- 9. роли ----------
+
+def test_roles_matrix(core):
+    ev = create_event(core, "Ролевое", starts_at=future_dt(5))
+    anon = TestClient(core, follow_redirects=False)
+    matrix = [
+        ("GET /admin", lambda k: anon.get(f"/admin?key={k}"),
+         {"admin": 200, "steward": 403, "чужой": 403}),
+        ("GET /admin/export.csv", lambda k: anon.get(f"/admin/export.csv?key={k}"),
+         {"admin": 200, "steward": 403, "чужой": 403}),
+        ("GET /qr-sheet", lambda k: anon.get(f"/qr-sheet/{ev}?key={k}"),
+         {"admin": 200, "steward": 403, "чужой": 403}),
+        ("POST /admin/event", lambda k: anon.post("/admin/event", data={
+            "key": k, "title": "Лишнее", "starts_at": "2099-01-01T10:00"}),
+         {"admin": 303, "steward": 403, "чужой": 403}),
+        ("GET /steward", lambda k: anon.get(f"/steward/{ev}?key={k}"),
+         {"admin": 200, "steward": 200, "чужой": 403}),
+        ("POST /steward/mark", lambda k: anon.post(f"/steward/{ev}/mark", data={
+            "user_id": "1", "key": k}),
+         {"admin": 303, "steward": 303, "чужой": 403}),
+        ("GET /admin без ключа", lambda k: anon.get("/admin"),
+         {"admin": 403, "steward": 403, "чужой": 403}),
+    ]
+    for name, call, expected in matrix:
+        for role, key in ROLES.items():
+            assert call(key).status_code == expected[role], f"{name}: роль {role}"
+    assert len(q("SELECT * FROM events WHERE title='Лишнее'")) == 1  # создал только админ
+
+
+def test_steward_page_admin_link_only_for_admin(core):
+    ev = create_event(core, "Ролевое")
+    anon = TestClient(core, follow_redirects=False)
+    r = anon.get(f"/steward/{ev}?key={STEWARD_KEY}")
+    assert r.status_code == 200 and "в админку" not in r.text
+    r = anon.get(f"/steward/{ev}?key={ADMIN_KEY}")
+    assert r.status_code == 200 and "в админку" in r.text
+
+
+# ---------- 10. CSV-экспорт ----------
+
+def test_export_csv(core):
+    ev = create_event(core, "Квиз, осень", starts_at="2099-01-01T19:00",
+                      place="Бар «Ромашка»", is_paid=True)
+    u1, u2, u3 = join(core, "Аня"), join(core, "Максим"), join(core, "Оля")
+    mark(u1, ev)
+    mark(u2, ev)
+    mark(u3, ev)
+    u1.get(f"/checkin/{ev}")                                          # qr
+    u1.post(f"/survey/{ev}", data={"attended": "true", "arranged": "1",
+                                   "arranged_where": "телеграм", "home_area": "Сокол"})
+    admin = TestClient(core, follow_redirects=False)
+    admin.post(f"/steward/{ev}/mark",
+               data={"user_id": str(uid(u2)), "key": ADMIN_KEY})       # steward
+    u2.post(f"/survey/{ev}", data={"attended": "false", "arranged": "0",
+                                   "home_area": "Тушино"})
+    # u3 — только отметка, без чек-ина и опроса
+
+    r = admin.get(f"/admin/export.csv?key={ADMIN_KEY}")
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("text/csv")
+    assert r.content.startswith(b"\xef\xbb\xbf")     # BOM в начале
+    assert '"Квиз, осень"' in r.text                 # запятая в названии квотится
+
+    rows = list(csv.reader(io.StringIO(r.content.decode("utf-8-sig"))))
+    assert rows[0] == CSV_HEADER                     # полный заголовок без изменений
+    data = rows[1:]
+    assert len(data) == 3                            # строка на каждую пару
+    by_user = {int(row[2]): row for row in data}
+    a, m, o = by_user[uid(u1)], by_user[uid(u2)], by_user[uid(u3)]
+    assert a[1] == m[1] == "Квиз, осень"             # event_title
+    assert a[8] == "qr" and m[8] == "steward" and o[8] == ""   # checkin_source
+    assert a[10] == "1" and m[10] == "0" and o[10] == ""       # survey_attended
+    assert a[11] == "1" and m[11] == "0"                       # arranged_outside
+    assert a[15] == "телеграм" and a[16] == "Сокол"            # arranged_where, home_area
+    assert m[16] == "Тушино" and o[16] == ""
+    assert a[12] == "2099-01-01 19:00:00"            # event_starts_at нормализован
+    assert a[13] == "1" and a[14] == "Бар «Ромашка»"            # is_paid, place
+    assert a[7] == "0" and m[7] == "1" and o[7] == "2"          # num_going_at_mark
+    assert all(row[4] and row[5] == "" for row in data)         # marked_at есть, вариантов нет
+
+
+# ---------- 11. QR-картинка ----------
+
+def test_qr_png(core):
+    ev = create_event(core, "Квиз")
+    anon = TestClient(core, follow_redirects=False)
+    r = anon.get(f"/qr/{ev}.png")
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("image/png")
+    assert r.content[:8] == b"\x89PNG\r\n\x1a\n"
