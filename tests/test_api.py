@@ -1060,7 +1060,7 @@ def test_rotate_link(core):
     mark(u1, ev)
     old_token = u1.cookies.get("t")
     r = u1.post("/rotate")
-    assert r.status_code == 303 and r.headers["location"] == "/profile"
+    assert r.status_code == 303 and r.headers["location"] == "/profile?rotated=1"
     new_token = q1("SELECT token FROM users")["token"]
     assert new_token != old_token
     assert "t=" in r.headers.get("set-cookie", "")
@@ -1165,3 +1165,115 @@ def test_error_page_styled(core):
 def test_fresh_schema_has_foreign_keys(core):
     assert q("PRAGMA foreign_key_list(marks)") != []
     assert q("PRAGMA foreign_key_list(checkins)") != []
+
+
+# =====================================================================
+# Правки по второму ревью: confirm/инъекции, сессии, даты, хаб, 404, год
+# =====================================================================
+
+def test_confirm_name_injection_neutralized(core):
+    """Имя с JS-конструкцией не попадает в код confirm(): только в json-строку."""
+    ev = create_event(core, "Квиз")
+    u1 = join(core, "x');alert(1);//")
+    mark(u1, ev)
+    admin = TestClient(core)
+    r = admin.get("/admin/users", params={"key": ADMIN_KEY})
+    assert r.status_code == 200
+    assert "confirm('Удалить ' +" in r.text            # статичная структура onsubmit
+    assert "Удалить x');" not in r.text                # сырой инъекции нет
+    assert "Отменить будет нельзя" in r.text
+
+
+def test_apostrophe_name_confirms_correctly(core):
+    join(core, "Д'Артаньян")
+    admin = TestClient(core)
+    r = admin.get("/admin/users", params={"key": ADMIN_KEY})
+    assert r.status_code == 200
+    assert "Д&#39;Артаньян" in r.text                  # экранировано, валидный JS
+
+
+def test_forged_session_blocked_on_default_key(tmp_path, monkeypatch):
+    """Даже ЗНАЯ секрет ('change-me') и умея считать HMAC — сессия не принимается."""
+    import app.main as m
+    app_obj = _boot(tmp_path / "t.db", monkeypatch, admin_key="change-me")
+    exp = int(__import__("time").time()) + 3600
+    forged = f"admin:{exp}:{m._sign(f'admin:{exp}')}"
+    a = TestClient(app_obj, follow_redirects=False, cookies={"auth": forged})
+    assert a.get("/admin").status_code == 403
+
+
+def test_garbage_session_cookie_no_500(core):
+    # сырой заголовок: браузер может прислать и не-ASCII — сервер не должен падать
+    a = TestClient(core)
+    raw = "auth=admin:9999999999:привет".encode("utf-8")   # браузер шлёт сырые байты
+    r = a.get("/admin", headers={"Cookie": raw})
+    assert r.status_code == 403
+
+
+def test_create_event_invalid_date_rejected(core):
+    r = TestClient(core, follow_redirects=False).post("/admin/event", data={
+        "key": ADMIN_KEY, "title": "Банан", "starts_at": "банана"})
+    assert r.status_code == 400
+    assert q("SELECT * FROM events") == []
+
+
+def test_edit_event_invalid_date_rejected(core):
+    ev = create_event(core, "Целое")
+    before = q1("SELECT starts_at FROM events WHERE id=?", (ev,))["starts_at"]
+    r = TestClient(core, follow_redirects=False).post(f"/admin/event/{ev}/edit", data={
+        "key": ADMIN_KEY, "title": "Целое", "starts_at": "не дата"})
+    assert r.status_code == 400
+    assert q1("SELECT starts_at FROM events WHERE id=?", (ev,))["starts_at"] == before
+
+
+def test_survey_arranged_garbage_clamped(core):
+    ev = create_event(core, "Квиз")
+    u1 = join(core, "Аня")
+    mark(u1, ev)
+    make_past(ev)
+    u1.post(f"/survey/{ev}", data={"attended": "false", "arranged": "5"})
+    assert q1("SELECT arranged FROM surveys")["arranged"] == 2   # мусор → «не помню»
+
+
+def test_login_redirects_by_role(core):
+    create_event(core, "Хабовое")
+    a = TestClient(core, follow_redirects=False)
+    r = a.post("/login", data={"key": ADMIN_KEY})
+    assert r.headers["location"] == "/admin"
+    s = TestClient(core, follow_redirects=False)
+    r = s.post("/login", data={"key": STEWARD_KEY})
+    assert r.headers["location"] == "/steward"
+    assert s.get("/steward").status_code == 200
+    assert "Хабовое" in s.get("/steward").text
+
+
+def test_unknown_path_styled_404(core):
+    u1 = join(core, "Аня")
+    r = u1.get("/xyz")
+    assert r.status_code == 404 and "text/html" in r.headers.get("content-type", "")
+    assert "Страница не найдена" in r.text
+
+
+def test_event_page_shows_year_for_other_years(core):
+    ev = create_event(core, "Квиз 2099", starts_at="2099-01-01T19:00")
+    u1 = join(core, "Аня")
+    r = u1.get(f"/event/{ev}")
+    assert "янв 2099" in r.text
+
+
+def test_error_page_keeps_dock_for_logged_in(core):
+    u1 = join(core, "Аня")
+    r = u1.get("/event/99999")
+    assert 'class="dock"' in r.text
+
+
+def test_admin_has_logout(core):
+    admin = TestClient(core)
+    r = admin.get("/admin", params={"key": ADMIN_KEY})
+    assert 'action="/logout"' in r.text
+
+
+def test_rotate_flash_shown(core):
+    u1 = join(core, "Аня")
+    u1.post("/rotate")
+    assert "Ссылка сменена" in u1.get("/profile?rotated=1").text

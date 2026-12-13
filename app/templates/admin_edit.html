@@ -16,7 +16,8 @@
       <input name="title" required maxlength="120" value="{{ ev.title }}">
     </label>
     <label class="fld">Когда
-      <input type="datetime-local" name="starts_at" required value="{{ ev.starts_at[:16] | replace(' ', 'T') }}">
+      <input type="datetime-local" name="starts_at" required step="1"
+             value="{{ ev.starts_at | replace(' ', 'T') }}">
     </label>
     <label class="fld">Место
       <input name="place" maxlength="120" value="{{ ev.place }}">

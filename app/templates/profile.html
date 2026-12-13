@@ -6,6 +6,14 @@
   <div class="sub">имя видно только в списках «кто идёт»</div>
 </div>
 
+{% if rotated %}
+<div class="paper">
+  <span class="tape"></span>
+  <div class="ok-note" style="margin:4px 0 6px">Ссылка сменена</div>
+  <div class="p">Старая больше не открывается — сохрани новую в заметки ниже.</div>
+</div>
+{% endif %}
+
 <div class="paper">
   <span class="pin r b"></span>
   <div class="t" style="font-size:19px">{{ user.name }}</div>

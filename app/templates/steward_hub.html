@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}События — стюард — WhA/Bever{% endblock %}
+{% block body %}
+<div class="brand">
+  <div class="logo">Кто на входе</div>
+  <div class="sub">выбери событие и отмечай входящих</div>
+</div>
+
+{% for e in events %}
+<a class="paper" href="/steward/{{ e.id }}?key={{ key }}">
+  <span class="pin {{ 'l' if loop.index is odd else 'r b' }}"></span>
+  <div class="d">{{ e.starts_at|dtru }}</div>
+  <div class="t">{{ e.title }}</div>
+</a>
+{% else %}
+<p class="mut" style="margin:14px 4px">Событий пока нет.</p>
+{% endfor %}
+
+<p class="mut" style="margin:16px 4px">
+  <form method="post" action="/logout" style="display:inline">
+    <button class="mini" style="display:inline-block;font:600 12.5px 'Rubik',sans-serif;color:var(--mut);border:1.5px solid var(--line);border-radius:999px;padding:5px 13px 6px;background:none;cursor:pointer">выйти</button>
+  </form>
+</p>
+{% endblock %}

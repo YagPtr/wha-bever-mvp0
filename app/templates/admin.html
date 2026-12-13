@@ -6,7 +6,10 @@
   <div class="sub">пользователей: {{ users_n }}</div>
 </div>
 <p class="adm-top"><a href="/admin/export.csv?key={{ key }}">Экспорт CSV</a> — все пары для H1 ·
-<a href="/admin/users?key={{ key }}">люди пилота</a> — удаление по запросу</p>
+<a href="/admin/users?key={{ key }}">люди пилота</a> — удаление по запросу ·
+<form method="post" action="/logout" style="display:inline">
+  <button style="font:inherit;background:none;border:0;padding:0;color:var(--blue);cursor:pointer">выйти</button>
+</form></p>
 
 <div class="paper">
   <span class="tape"></span>

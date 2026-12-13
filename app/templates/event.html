@@ -40,14 +40,14 @@
 
   <p class="invite">Позови своих — скинь им ссылку на событие</p>
   <button class="ghost"
-          onclick="navigator.share ? navigator.share({title:{{ ev.title|tojson }}, url: location.origin + '/event/{{ ev.id }}'}) : navigator.clipboard.writeText(location.origin + '/event/{{ ev.id }}').then(() => this.textContent = 'Скопировано ✓')">
+          onclick="navigator.share ? navigator.share({title:{{ ev.title|tojson }}, url: location.origin + '/event/{{ ev.id }}'}) : navigator.clipboard.writeText(location.origin + '/event/{{ ev.id }}').then(() => this.textContent = 'Скопировано ✓').catch(() => {})">
     Отправить или скопировать ссылку
   </button>
   {% else %}
   {# я первый: спросить «кого знаешь» ещё не у кого, но позвать своих можно #}
   <p class="invite">Ты пока первый. Позови своих — скинь им ссылку на событие</p>
   <button class="ghost"
-          onclick="navigator.share ? navigator.share({title:{{ ev.title|tojson }}, url: location.origin + '/event/{{ ev.id }}'}) : navigator.clipboard.writeText(location.origin + '/event/{{ ev.id }}').then(() => this.textContent = 'Скопировано ✓')">
+          onclick="navigator.share ? navigator.share({title:{{ ev.title|tojson }}, url: location.origin + '/event/{{ ev.id }}'}) : navigator.clipboard.writeText(location.origin + '/event/{{ ev.id }}').then(() => this.textContent = 'Скопировано ✓').catch(() => {})">
     Отправить или скопировать ссылку
   </button>
   {% endif %}

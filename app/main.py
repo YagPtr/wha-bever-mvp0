@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 import segno
 from fastapi import FastAPI, Form, Request, Query
 from fastapi.responses import HTMLResponse, RedirectResponse, Response, PlainTextResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -45,12 +46,16 @@ def session_role(request):
     parts = request.cookies.get("auth", "").split(":")
     if len(parts) != 3:
         return None
+    if ADMIN_KEY == "change-me":  # забыли env — сессии тоже закрыты, как и ключи
+        return None
     role, exp, sig = parts
     if role not in ("admin", "steward") or not exp.isdigit() or int(exp) < time.time():
         return None
-    if not hmac.compare_digest(sig, _sign(f"{role}:{exp}")):
+    try:
+        ok = hmac.compare_digest(sig.encode(), _sign(f"{role}:{exp}").encode())
+    except UnicodeEncodeError:
         return None
-    return role
+    return role if ok else None
 
 
 def role_of(request, key=""):
@@ -108,7 +113,10 @@ def current_user(request: Request):
 
 def fmt_dt(s):
     d = _dt(s)
-    return d.strftime("%d.%m %H:%M") if d else s
+    if not d:
+        return s
+    yr = f".{d.year}" if d.year != datetime.now(MSK).year else ""
+    return d.strftime("%d.%m %H:%M") + yr
 
 
 # русский формат дат для интерфейса «доска объявлений»
@@ -143,7 +151,10 @@ def fmt_dtt(s):
 
 def fmt_dtru(s):
     d = _dt(s)
-    return f"{_WD[d.weekday()]} {d.day} {_MO[d.month - 1]}, {d:%H:%M}" if d else s
+    if not d:
+        return s
+    yr = f" {d.year}" if d.year != datetime.now(MSK).year else ""
+    return f"{_WD[d.weekday()]} {d.day} {_MO[d.month - 1]}{yr}, {d:%H:%M}"
 
 
 def chel(n):
@@ -161,9 +172,18 @@ templates.env.filters.update({"dt": fmt_dt, "dtwd": fmt_dtwd, "dtdm": fmt_dtdm,
                               "tojson": lambda s: json.dumps(s, ensure_ascii=False)})
 
 
+@app.exception_handler(StarletteHTTPException)
+async def http_exception_page(request: Request, exc: StarletteHTTPException):
+    if exc.status_code == 404:
+        return err_page(request, 404, "Страница не найдена",
+                        "Проверь адрес — или начни с доски.")
+    return PlainTextResponse(str(exc.detail), status_code=exc.status_code)
+
+
 def err_page(request, code, title, note=""):
     return templates.TemplateResponse(request, "error.html",
-                                      {"code": code, "title": title, "note": note},
+                                      {"code": code, "title": title, "note": note,
+                                       "user": current_user(request)},
                                       status_code=code)
 
 
@@ -191,9 +211,10 @@ async def login_post(request: Request, key: str = Form(""), next: str = ""):
     if not role:
         return templates.TemplateResponse(request, "login.html",
                                           {"next": next, "error": True}, status_code=403)
-    resp = RedirectResponse(_safe_next(next), status_code=303)
+    fallback = "/admin" if role == "admin" else "/steward"
+    resp = RedirectResponse(_safe_next(next) if next else fallback, status_code=303)
     resp.set_cookie("auth", make_session(role), max_age=SESSION_TTL, httponly=True,
-                    secure=BASE_URL.startswith("https"))
+                    samesite="lax", secure=BASE_URL.startswith("https"))
     return resp
 
 
@@ -217,9 +238,9 @@ async def rotate_link(request: Request):
         conn.commit()
     finally:
         conn.close()
-    resp = RedirectResponse("/profile", status_code=303)
+    resp = RedirectResponse("/profile?rotated=1", status_code=303)
     resp.set_cookie("t", new_token, max_age=30 * 24 * 3600, httponly=True,
-                    secure=BASE_URL.startswith("https"))
+                    samesite="lax", secure=BASE_URL.startswith("https"))
     return resp
 
 
@@ -235,7 +256,7 @@ async def join(name: str = Form(...), consent: bool = Form(False), next: str = F
         conn.close()
     resp = RedirectResponse(_safe_next(next), status_code=303)
     resp.set_cookie("t", token, max_age=30 * 24 * 3600, httponly=True,
-                    secure=BASE_URL.startswith("https"))
+                    samesite="lax", secure=BASE_URL.startswith("https"))
     return resp
 
 
@@ -416,11 +437,11 @@ async def mine(request: Request):
 
 
 @app.get("/profile", response_class=HTMLResponse)
-async def profile(request: Request):
+async def profile(request: Request, rotated: str = ""):
     user = current_user(request)
     if not user:
         return RedirectResponse("/start", status_code=303)
-    return templates.TemplateResponse(request, "profile.html", {"user": user,
+    return templates.TemplateResponse(request, "profile.html", {"user": user, "rotated": rotated,
         "my_link": f"{BASE_URL}/j/{user['token']}", "active_tab": "profile"})
 
 
@@ -439,6 +460,7 @@ async def do_survey(event_id: int, request: Request,
                          (event_id, user["id"])).fetchone()
         if not m:  # опрос имеет смысл только для отметившихся
             return RedirectResponse("/", status_code=303)
+        arranged = arranged if arranged in (0, 1, 2) else 2  # мусор из POST → «не помню»
         conn.execute(
             """INSERT INTO surveys(event_id, user_id, attended, arranged, arranged_where, home_area)
                VALUES (?,?,?,?,?,?)
@@ -457,6 +479,21 @@ async def do_survey(event_id: int, request: Request,
 
 
 # ---------- стюард (ручная отметка организатором) ----------
+
+@app.get("/steward", response_class=HTMLResponse)
+async def steward_hub(request: Request, key: str = ""):
+    """Посадочная стюарда после /login: выбрать событие и отмечать входящих."""
+    if role_of(request, key) not in ("admin", "steward"):
+        return err_page(request, 403, "Неверный ключ", "Вход для организатора — на /login")
+    conn = db.get_db()
+    try:
+        events = conn.execute(
+            "SELECT id, title, starts_at FROM events ORDER BY starts_at DESC").fetchall()
+    finally:
+        conn.close()
+    return templates.TemplateResponse(request, "steward_hub.html",
+                                      {"key": key, "events": events})
+
 
 @app.get("/steward/{event_id}", response_class=HTMLResponse)
 async def steward(event_id: int, request: Request, key: str = ""):
@@ -526,7 +563,10 @@ async def admin_create_event(request: Request, key: str = Form(...), title: str 
         try:
             starts_norm = datetime.fromisoformat(starts_at).strftime("%Y-%m-%d %H:%M:%S")
         except ValueError:
-            starts_norm = starts_at.replace("T", " ") + ":00"
+            return err_page(request, 400, "Дата не разобрана",
+                            "Формат: ГГГГ-ММ-ДД ЧЧ:ММ. Событие не сохранено.")
+        if not title.strip():
+            return err_page(request, 400, "Пустое название", "Событие не сохранено.")
         conn.execute(
             "INSERT INTO events(title, starts_at, place, note, is_paid) VALUES (?,?,?,?,?)",
             (title.strip()[:120], starts_norm,
@@ -633,7 +673,10 @@ async def admin_edit_event(event_id: int, request: Request, key: str = Form(""),
     try:
         starts_norm = datetime.fromisoformat(starts_at).strftime("%Y-%m-%d %H:%M:%S")
     except ValueError:
-        starts_norm = starts_at.replace("T", " ") + ":00"
+        return err_page(request, 400, "Дата не разобрана",
+                        "Формат: ГГГГ-ММ-ДД ЧЧ:ММ. Правка не сохранена.")
+    if not title.strip():
+        return err_page(request, 400, "Пустое название", "Правка не сохранена.")
     conn = db.get_db()
     try:
         conn.execute(

@@ -25,5 +25,9 @@
 {% endfor %}
 
 <p class="mut" style="margin:14px 4px">Пришедшие по QR попадают сюда сами.
-Кнопка — ручная отметка для тех, у кого не открылся QR.</p>
+Кнопка — ручная отметка для тех, у кого не открылся QR.
+<a href="/steward?key={{ key }}">Другое событие</a> ·
+<form method="post" action="/logout" style="display:inline">
+  <button style="font:inherit;background:none;border:0;padding:0;color:var(--blue);cursor:pointer">выйти</button>
+</form></p>
 {% endblock %}
