@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS events (
     place TEXT NOT NULL DEFAULT '',
     note TEXT NOT NULL DEFAULT '',
     is_paid INTEGER NOT NULL DEFAULT 0,
+    is_hidden INTEGER NOT NULL DEFAULT 0,   -- «снять с доски» без удаления данных
     created TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE TABLE IF NOT EXISTS marks (
@@ -71,7 +72,7 @@ CREATE TABLE IF NOT EXISTS surveys (
 
 
 def get_db():
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=10)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
@@ -79,10 +80,14 @@ def get_db():
 
 def init_db():
     conn = get_db()
+    # WAL: при штурме QR в момент начала события десятки одновременных записей
+    # не падают «database is locked» (режим журнала персистентный, ставится один раз)
+    conn.execute("PRAGMA journal_mode=WAL")
     conn.executescript(SCHEMA)
-    # миграции баз, созданных до появления колонки (CREATE TABLE IF NOT EXISTS
+    # миграции баз, созданных до появления колонок (CREATE TABLE IF NOT EXISTS
     # новую колонку в существующую таблицу не добавит)
-    for ddl in ("ALTER TABLE surveys ADD COLUMN home_area TEXT NOT NULL DEFAULT ''",):
+    for ddl in ("ALTER TABLE surveys ADD COLUMN home_area TEXT NOT NULL DEFAULT ''",
+                "ALTER TABLE events ADD COLUMN is_hidden INTEGER NOT NULL DEFAULT 0"):
         try:
             conn.execute(ddl)
         except sqlite3.OperationalError:

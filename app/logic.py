@@ -102,6 +102,15 @@ def event_stats(conn, event_id):
             "by_acq": by_acq, "by_variant": by_variant}
 
 
+def _csv_safe(v):
+    """Строки, начинающиеся с = + - @ (и таб/CR), получают ведущий апостроф —
+    иначе Excel исполнит их как формулу (=HYPERLINK и т.п.) при открытии выгрузки."""
+    s = str(v) if v is not None else ""
+    if s.startswith(("=", "+", "-", "@", "\t", "\r")):
+        return "'" + s
+    return s
+
+
 def export_csv(conn):
     """Пары «пользователь × событие» — готовый датасет для проверки H1.
     Ковариаты методики (время события, платность, место, район, «где договорились»)
@@ -127,10 +136,10 @@ def export_csv(conn):
            ORDER BY m.event_id, m.created"""
     ).fetchall()
     for r in rows:
-        w.writerow([r["event_id"], r["title"], r["user_id"], r["name"],
+        w.writerow([r["event_id"], _csv_safe(r["title"]), r["user_id"], _csv_safe(r["name"]),
                     r["marked_at"], r["variant"], r["acq_count"], r["num_going"],
                     r["checkin_source"], r["checkin_at"], r["survey_attended"], r["arranged_outside"],
-                    r["event_starts_at"], r["is_paid"], r["place"],
-                    r["arranged_where"], r["home_area"]])
+                    r["event_starts_at"], r["is_paid"], _csv_safe(r["place"]),
+                    _csv_safe(r["arranged_where"]), _csv_safe(r["home_area"])])
     # BOM — чтобы Excel сразу открывал кириллицу правильно (pandas BOM тоже переваривает)
     return "﻿" + out.getvalue()

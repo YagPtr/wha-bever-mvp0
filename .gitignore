@@ -7,3 +7,5 @@ __pycache__/
 .venv/
 .idea/
 .vscode/
+wha.db-wal
+wha.db-shm

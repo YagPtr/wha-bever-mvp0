@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 """WhA/Bever MVP-0 — веб-страница пилота. FastAPI + SQLite."""
+import json
 import os
 import secrets
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 import segno
 from fastapi import FastAPI, Form, Request, Query
@@ -19,23 +20,35 @@ ADMIN_KEY = os.environ.get("WHA_ADMIN_KEY", "change-me")
 STEWARD_KEY = os.environ.get("WHA_STEWARD_KEY", "")  # отдельный ключ стюардов у входа
 BASE_URL = os.environ.get("WHA_BASE_URL", "http://localhost:8000")
 
+MSK = timezone(timedelta(hours=3))  # пилот — Москва; перехода на летнее время нет
+
+
+def now_str():
+    """«Сейчас» в формате базы «ГГГГ-ММ-ДД ЧЧ:ММ:СС» — единая точка контракта дат
+    (это же формат events.starts_at, сравниваются посимвольно). Зона фиксированная,
+    чтобы границы «прошло/наступило» не зависели от таймзоны сервера."""
+    return datetime.now(MSK).strftime("%Y-%m-%d %H:%M:%S")
+
 
 def key_role(key):
-    """Права по ключу: 'admin' — всё; 'steward' — только отметки у входа; None — чужой."""
+    """Права по ключу: 'admin' — всё; 'steward' — только отметки у входа; None — чужой.
+    С дефолтным 'change-me' админские права НЕ выдаются: забытая переменная
+    окружения не должна открывать выгрузку данных."""
     if key:
-        if secrets.compare_digest(key, ADMIN_KEY):
+        if ADMIN_KEY != "change-me" and secrets.compare_digest(key.encode(), ADMIN_KEY.encode()):
             return "admin"
-        if STEWARD_KEY and secrets.compare_digest(key, STEWARD_KEY):
+        if STEWARD_KEY and secrets.compare_digest(key.encode(), STEWARD_KEY.encode()):
             return "steward"
     return None
 
 
 if ADMIN_KEY == "change-me":
-    print("!!! WHA_ADMIN_KEY не задана — ключ админки 'change-me'. "
-          "Для сервера ОБЯЗАТЕЛЬНО задать свою (README, «Деплой»).")
+    print("!!! WHA_ADMIN_KEY не задана — админка ЗАКРЫТА (ключ 'change-me' не работает). "
+          "Задать свой: python -c \"import secrets;print(secrets.token_urlsafe(16))\"")
 if not STEWARD_KEY:
     print("i  WHA_STEWARD_KEY не задана: стюарды пользуются админским ключом. "
           "Если у входа стоят посторонние люди — завести отдельный ключ (README).")
+print(f"i  Время сервера: {datetime.now(MSK).strftime('%d.%m %H:%M')} МСК (зона фиксирована)")
 
 app = FastAPI(title="WhA/Bever MVP-0")
 app.mount("/static", StaticFiles(directory=os.path.join(BASE_DIR, "static")), name="static")
@@ -105,18 +118,25 @@ def chel(n):
 
 
 templates.env.filters.update({"dt": fmt_dt, "dtwd": fmt_dtwd, "dtdm": fmt_dtdm,
-                              "dtt": fmt_dtt, "dtru": fmt_dtru, "chel": chel})
+                              "dtt": fmt_dtt, "dtru": fmt_dtru, "chel": chel,
+                              # для вставки строк в JS-контекст (onclick): json-экранирование
+                              "tojson": lambda s: json.dumps(s, ensure_ascii=False)})
 
 
 # ---------- вход и личная страница ----------
 
 @app.get("/start", response_class=HTMLResponse)
-async def start(request: Request):
-    return templates.TemplateResponse("start.html", {"request": request})
+async def start(request: Request, next: str = ""):
+    return templates.TemplateResponse("start.html", {"request": request, "next": next})
+
+
+def _safe_next(next_url):
+    """Возврат после входа: только внутренние пути, внешний адрес не подставляем."""
+    return next_url if next_url.startswith("/") and not next_url.startswith("//") else "/"
 
 
 @app.post("/join")
-async def join(name: str = Form(...), consent: bool = Form(False)):
+async def join(name: str = Form(...), consent: bool = Form(False), next: str = Form("")):
     token = secrets.token_urlsafe(12)
     conn = db.get_db()
     try:
@@ -125,8 +145,9 @@ async def join(name: str = Form(...), consent: bool = Form(False)):
         conn.commit()
     finally:
         conn.close()
-    resp = RedirectResponse("/", status_code=303)
-    resp.set_cookie("t", token, max_age=180 * 24 * 3600)
+    resp = RedirectResponse(_safe_next(next), status_code=303)
+    resp.set_cookie("t", token, max_age=30 * 24 * 3600, httponly=True,
+                    secure=BASE_URL.startswith("https"))
     return resp
 
 
@@ -140,7 +161,8 @@ async def personal_link(token: str):
     if not u:
         return RedirectResponse("/start", status_code=303)
     resp = RedirectResponse("/", status_code=303)
-    resp.set_cookie("t", token, max_age=180 * 24 * 3600)
+    resp.set_cookie("t", token, max_age=30 * 24 * 3600, httponly=True,
+                    secure=BASE_URL.startswith("https"))
     return resp
 
 
@@ -151,21 +173,23 @@ async def home(request: Request):
         return RedirectResponse("/start", status_code=303)
     conn = db.get_db()
     try:
-        # тот же формат, что у events.starts_at (пробел, а не «T») — иначе
-        # посимвольное сравнение строк в SQL ломается на дате события
-        now = datetime.now().isoformat(sep=" ", timespec="seconds")
+        now = now_str()
         upcoming = conn.execute(
             """SELECT e.*, (SELECT COUNT(*) FROM marks m WHERE m.event_id=e.id) going_n
-               FROM events e WHERE starts_at > ? ORDER BY starts_at""", (now,)).fetchall()
+               FROM events e WHERE starts_at > ? AND is_hidden=0 ORDER BY starts_at""", (now,)).fetchall()
         past = conn.execute(
             """SELECT e.*, EXISTS(SELECT 1 FROM marks m WHERE m.event_id=e.id AND m.user_id=?) marked
-               FROM events e WHERE starts_at <= ? ORDER BY starts_at DESC""", (user["id"], now)).fetchall()
-        # события, по которым ждём опрос (отметился, прошло, опроса нет)
+               FROM events e WHERE starts_at <= ? AND is_hidden=0 ORDER BY starts_at DESC""",
+            (user["id"], now)).fetchall()
+        # события, по которым ждём опрос (отметился, прошло больше 4 часов, опроса нет).
+        # Задержка: в момент начала человек ещё может быть НА событии — вопрос «Был(а)?»
+        # приходит после, иначе ложные «нет» и фальш-чек-ины от «да».
         surveys_due = conn.execute(
             """SELECT e.id, e.title FROM events e
                JOIN marks m ON m.event_id = e.id AND m.user_id = ?
                LEFT JOIN surveys s ON s.event_id = e.id AND s.user_id = ?
-               WHERE e.starts_at <= ? AND s.id IS NULL""", (user["id"], user["id"], now)).fetchall()
+               WHERE e.starts_at <= datetime(?, '-4 hours') AND e.is_hidden=0 AND s.id IS NULL""",
+            (user["id"], user["id"], now)).fetchall()
         my_link = f"{BASE_URL}/j/{user['token']}"
     finally:
         conn.close()
@@ -180,13 +204,13 @@ async def home(request: Request):
 async def event_page(request: Request, event_id: int):
     user = current_user(request)
     if not user:
-        return RedirectResponse("/start", status_code=303)
+        return RedirectResponse(f"/start?next=/event/{event_id}", status_code=303)
     conn = db.get_db()
     try:
         ev = conn.execute("SELECT * FROM events WHERE id=?", (event_id,)).fetchone()
         if not ev:
             return PlainTextResponse("Событие не найдено", status_code=404)
-        is_past = ev["starts_at"] <= datetime.now().isoformat(sep=" ", timespec="seconds")
+        is_past = ev["starts_at"] <= now_str()
         going_rows = conn.execute(
             """SELECT u.id, u.name, u.consent FROM marks m JOIN users u ON u.id=m.user_id
                WHERE m.event_id=? ORDER BY m.created""", (event_id,)).fetchall()
@@ -205,7 +229,8 @@ async def event_page(request: Request, event_id: int):
         conn.close()
     # показ: «names» — имена знакомых (+ счётчик остальных), иначе — только счётчик
     show_names = (variant == "names") or bool(my_mark)  # после отметки список виден всем (для вопроса «кого знаешь»)
-    acq_names = [g["name"] for g in going if g["id"] in acq_ids]
+    # имена несогласившихся не показываем нигде (серверная проверка согласия)
+    acq_names = [g["name"] for g in going if g["id"] in acq_ids and g["consent"]]
     return templates.TemplateResponse("event.html", {
         "request": request, "user": user, "ev": ev, "going": going,
         "my_mark": my_mark, "variant": variant or (my_mark["variant"] if my_mark else None),
@@ -223,7 +248,7 @@ async def do_mark(event_id: int, request: Request):
         ev = conn.execute("SELECT starts_at FROM events WHERE id=?", (event_id,)).fetchone()
         if not ev:  # событие не найдено — просто назад
             return RedirectResponse("/", status_code=303)
-        if ev["starts_at"] <= datetime.now().isoformat(sep=" ", timespec="seconds"):
+        if ev["starts_at"] <= now_str():
             # на прошедшее нельзя отмечаться: условия эксперимента (число знакомых,
             # размер потока) обязаны фиксироваться до исхода
             return RedirectResponse(f"/event/{event_id}", status_code=303)
@@ -240,7 +265,10 @@ async def do_know(event_id: int, request: Request, known: list[int] = Form(defau
         return RedirectResponse("/start", status_code=303)
     conn = db.get_db()
     try:
-        valid = logic.going_user_ids(conn, event_id) - {user["id"]}
+        # назвать знакомым можно только идущего И согласившегося на показ имени
+        valid = {r["user_id"] for r in conn.execute(
+            """SELECT m.user_id FROM marks m JOIN users u ON u.id=m.user_id
+               WHERE m.event_id=? AND u.consent=1""", (event_id,))} - {user["id"]}
         for uid in known:
             if int(uid) in valid:
                 conn.execute(
@@ -289,11 +317,11 @@ async def mine(request: Request):
         return RedirectResponse("/start", status_code=303)
     conn = db.get_db()
     try:
-        now = datetime.now().isoformat(sep=" ", timespec="seconds")
+        now = now_str()
         rows = conn.execute(
             """SELECT e.*, EXISTS(SELECT 1 FROM checkins c WHERE c.event_id=e.id AND c.user_id=?) came
                FROM events e JOIN marks m ON m.event_id=e.id
-               WHERE m.user_id=? ORDER BY e.starts_at""", (user["id"], user["id"])).fetchall()
+               WHERE m.user_id=? AND e.is_hidden=0 ORDER BY e.starts_at""", (user["id"], user["id"])).fetchall()
     finally:
         conn.close()
     upcoming = [e for e in rows if e["starts_at"] > now]
@@ -317,7 +345,7 @@ async def profile(request: Request):
 
 @app.post("/survey/{event_id}")
 async def do_survey(event_id: int, request: Request,
-                    attended: bool = Form(False), arranged: int = Form(2),
+                    attended: str = Form(""), arranged: int = Form(2),
                     arranged_where: str = Form(""), home_area: str = Form("")):
     user = current_user(request)
     if not user:
@@ -334,11 +362,11 @@ async def do_survey(event_id: int, request: Request,
                ON CONFLICT(event_id, user_id) DO UPDATE SET
                attended=excluded.attended, arranged=excluded.arranged,
                arranged_where=excluded.arranged_where, home_area=excluded.home_area""",
-            (event_id, user["id"], 1 if attended else 0, arranged,
-             arranged_where[:60], home_area.strip()[:60]))
+            (event_id, user["id"], 1 if attended == "true" else 0, arranged,
+             arranged_where.strip()[:60], home_area.strip()[:60]))
         conn.commit()
         # «да, был» в опросе — тоже сигнал прихода (кросс-проверка)
-        if attended:
+        if attended == "true":
             logic.checkin(conn, event_id, user["id"], "survey")
     finally:
         conn.close()
@@ -373,6 +401,10 @@ async def steward_mark(event_id: int, user_id: int = Form(...), key: str = Form(
         return PlainTextResponse("Неверный ключ", status_code=403)
     conn = db.get_db()
     try:
+        m = conn.execute("SELECT 1 FROM marks WHERE event_id=? AND user_id=?",
+                         (event_id, user_id)).fetchone()
+        if not m:  # отметка «иду» есть только у реальных участников — иначе накрутка явки
+            return PlainTextResponse("Пользователь не отмечался «иду» на это событие", status_code=404)
         logic.checkin(conn, event_id, user_id, "steward")
     finally:
         conn.close()
@@ -383,7 +415,7 @@ async def steward_mark(event_id: int, user_id: int = Form(...), key: str = Form(
 
 @app.get("/admin", response_class=HTMLResponse)
 async def admin(request: Request, key: str = ""):
-    if key != ADMIN_KEY:
+    if key_role(key) != "admin":
         return PlainTextResponse("Неверный ключ. /admin?key=...", status_code=403)
     conn = db.get_db()
     try:
@@ -401,7 +433,7 @@ async def admin(request: Request, key: str = ""):
 async def admin_create_event(key: str = Form(...), title: str = Form(...),
                              starts_at: str = Form(...), place: str = Form(""),
                              note: str = Form(""), is_paid: bool = Form(False)):
-    if key != ADMIN_KEY:
+    if key_role(key) != "admin":
         return PlainTextResponse("Неверный ключ", status_code=403)
     conn = db.get_db()
     try:
@@ -431,7 +463,7 @@ async def qr_png(event_id: int):
 
 @app.get("/qr-sheet/{event_id}", response_class=HTMLResponse)
 async def qr_sheet(event_id: int, request: Request, key: str = ""):
-    if key != ADMIN_KEY:
+    if key_role(key) != "admin":
         return PlainTextResponse("Неверный ключ", status_code=403)
     conn = db.get_db()
     try:
@@ -442,9 +474,22 @@ async def qr_sheet(event_id: int, request: Request, key: str = ""):
                                       {"request": request, "ev": ev, "key": key, "base_url": BASE_URL})
 
 
+@app.post("/admin/event/{event_id}/hide")
+async def admin_toggle_hide(event_id: int, key: str = Form(...)):
+    if key_role(key) != "admin":
+        return PlainTextResponse("Неверный ключ", status_code=403)
+    conn = db.get_db()
+    try:
+        conn.execute("UPDATE events SET is_hidden = 1 - is_hidden WHERE id=?", (event_id,))
+        conn.commit()
+    finally:
+        conn.close()
+    return RedirectResponse(f"/admin?key={key}", status_code=303)
+
+
 @app.get("/admin/export.csv")
 async def admin_export(key: str = ""):
-    if key != ADMIN_KEY:
+    if key_role(key) != "admin":
         return PlainTextResponse("Неверный ключ", status_code=403)
     conn = db.get_db()
     try:

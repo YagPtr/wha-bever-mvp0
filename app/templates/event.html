@@ -16,21 +16,56 @@
   {% if ev.note %}<p class="note">{{ ev.note }}</p>{% endif %}
 </div>
 
-{% if going|length == 0 %}
+{% if my_mark %}
+  {# я уже записан: подтверждение + «кого знаешь» + «позови своих» — в любом случае #}
+  <div class="ok-note">✓ ты записан</div>
+
+  {% if is_past %}
+  <p class="mut" style="margin:10px 4px">Событие прошло — списки закрыты.</p>
+  {% elif going %}
+  <p class="invite">Отметь, кого из идущих знаешь лично:</p>
+  <div class="paper" style="margin-top:9px">
+    <span class="pin l"></span>
+    <form method="post" action="/event/{{ ev.id }}/know">
+      {% for g in going %}
+      <label class="check">
+        <input type="checkbox" name="known" value="{{ g.id }}" {% if g.id in named %}checked{% endif %}
+               {% if not g.consent %}disabled{% endif %}>
+        <span>{{ g.name }}{% if not g.consent %} <small>(не показывается)</small>{% endif %}</span>
+      </label>
+      {% endfor %}
+      <button class="small">Сохранить</button>
+    </form>
+  </div>
+
+  <p class="invite">Позови своих — скинь им ссылку на событие</p>
+  <button class="ghost"
+          onclick="navigator.share ? navigator.share({title:{{ ev.title|tojson }}, url: location.origin + '/event/{{ ev.id }}'}) : navigator.clipboard.writeText(location.origin + '/event/{{ ev.id }}')">
+    Отправить или скопировать ссылку
+  </button>
+  {% else %}
+  {# я первый: спросить «кого знаешь» ещё не у кого, но позвать своих можно #}
+  <p class="invite">Ты пока первый. Позови своих — скинь им ссылку на событие</p>
+  <button class="ghost"
+          onclick="navigator.share ? navigator.share({title:{{ ev.title|tojson }}, url: location.origin + '/event/{{ ev.id }}'}) : navigator.clipboard.writeText(location.origin + '/event/{{ ev.id }}')">
+    Отправить или скопировать ссылку
+  </button>
+  {% endif %}
+
+{% elif is_past %}
+  <p class="mut" style="margin:12px 4px">Событие прошло — отметки «иду» уже закрыты.</p>
+
+{% elif going|length == 0 %}
   <div class="sheet">
     <div class="lbl">записались идут:</div>
     <span class="nm">пока никто</span>
     <div class="rest">Будь первым — и позови своих.</div>
   </div>
-  {% if is_past %}
-  <p class="mut" style="margin:12px 4px">Событие прошло — отметки «иду» уже закрыты.</p>
-  {% else %}
   <form method="post" action="/event/{{ ev.id }}/mark">
     <button class="big">Я тоже иду</button>
   </form>
-  {% endif %}
 
-{% elif not my_mark %}
+{% else %}
   {% if show_names and acq_names %}
   <div class="sheet">
     <div class="lbl">идут твои знакомые:</div>
@@ -49,40 +84,8 @@
     <div class="rest">имён сегодня не видно — только число</div>
   </div>
   {% endif %}
-  {% if is_past %}
-  <p class="mut" style="margin:12px 4px">Событие прошло — отметки «иду» уже закрыты.</p>
-  {% else %}
   <form method="post" action="/event/{{ ev.id }}/mark">
     <button class="big">Я тоже иду</button>
   </form>
-  {% endif %}
-
-{% else %}
-  <div class="ok-note">✓ ты записан</div>
-
-  {% if is_past %}
-  <p class="mut" style="margin:10px 4px">Событие прошло — списки закрыты.</p>
-  {% else %}
-  <p class="invite">Отметь, кого из идущих знаешь лично:</p>
-  <div class="paper" style="margin-top:9px">
-    <span class="pin l"></span>
-    <form method="post" action="/event/{{ ev.id }}/know">
-      {% for g in going %}
-      <label class="check">
-        <input type="checkbox" name="known" value="{{ g.id }}" {% if g.id in named %}checked{% endif %}
-               {% if not g.consent %}disabled{% endif %}>
-        <span>{{ g.name }}{% if not g.consent %} <small>(не показывается)</small>{% endif %}</span>
-      </label>
-      {% endfor %}
-      {% if going %}<button class="small">Сохранить</button>{% endif %}
-    </form>
-  </div>
-
-  <p class="invite">Позови своих — скинь им ссылку на событие</p>
-  <button class="ghost"
-          onclick="navigator.share ? navigator.share({title:'{{ ev.title }}', url: location.origin + '/event/{{ ev.id }}'}) : navigator.clipboard.writeText(location.origin + '/event/{{ ev.id }}')">
-    Отправить или скопировать ссылку
-  </button>
-  {% endif %}
 {% endif %}
 {% endblock %}

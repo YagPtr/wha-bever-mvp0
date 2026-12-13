@@ -12,10 +12,14 @@
   {% for s in surveys_due %}
   <form method="post" action="/survey/{{ s.id }}">
     <div class="t">{{ s.title }}</div>
-    <label class="fld">Был(а)?
-      <select name="attended"><option value="false">нет</option><option value="true">да</option></select>
+    <label class="fld">Был(а) на событии?
+      <select name="attended" required>
+        <option value="">—</option>
+        <option value="false">нет</option>
+        <option value="true">да</option>
+      </select>
     </label>
-    <label class="fld">Договаривался(ась) заранее, до сервиса?
+    <label class="fld">Договаривался(ась) заранее, что идёте вместе?
       <select name="arranged"><option value="2">не помню</option><option value="0">нет</option><option value="1">да</option></select>
     </label>
     <label class="fld">Если да — где?

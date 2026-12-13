@@ -11,6 +11,7 @@
   <p style="margin:6px 0 4px;color:#5E5744">Чтобы видеть события рядом и знакомых, которые
   туда идут, скажи, как тебя зовут.</p>
   <form method="post" action="/join">
+    <input type="hidden" name="next" value="{{ next }}">
     <label class="fld">Имя (его увидят те, кто идёт на те же события)
       <input name="name" required maxlength="40" placeholder="Аня">
     </label>

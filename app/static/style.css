@@ -25,7 +25,7 @@
   --paper:#FFFEF9;
   --sticky:#FFEFA8;
   --ink:#26221B;
-  --mut:#7A7260;
+  --mut:#66604F;   /* 4.7:1 на стене — читаемо мелким кеглем (WCAG) */
   --line:#E0D7C2;
   --red:#C43A2E;
   --blue:#2456A6;
@@ -98,7 +98,7 @@ a.paper:hover .t{text-decoration:underline;text-underline-offset:3px}
   background:rgba(74,60,24,.07);border-radius:0 0 40% 40%}
 .sticky .t{font:700 16px 'Rubik',sans-serif;margin:2px 0 4px}
 
-.gone{margin:18px 4px 8px;font-size:13.5px;color:#8B8370}
+.gone{margin:18px 4px 8px;font-size:13.5px;color:#5E5744}
 .gone .h{font:700 21px 'Caveat',cursive;color:#6E6753;margin-bottom:3px}
 .gone .rowline{border-bottom:1.5px dashed #C6BCA2;padding:7px 2px}
 .gone b{color:#5E5744}
@@ -161,7 +161,8 @@ button.ghost:active{translate:0 1px}
 button:disabled{opacity:.5;cursor:default}
 
 label.fld{display:block;margin:11px 0;font:500 12.5px 'Rubik',sans-serif;color:#5E5744}
-input[type=text],input:not([type]),select{width:100%;padding:10px 12px;margin-top:5px;
+input[type=text],input[type=datetime-local],input:not([type]),select{width:100%;
+  padding:10px 12px;margin-top:5px;min-height:42px;
   border:1.5px solid #CFC6AD;border-radius:10px;background:#fff;color:var(--ink);
   font:400 14.5px 'Rubik',sans-serif;transition:border-color .15s}
 input:focus,select:focus{border-color:var(--ink);outline:none}
@@ -212,7 +213,7 @@ code.link{font-family:ui-monospace,Consolas,'Courier New',monospace;font-size:12
   background:rgba(255,254,249,.96);border:1px solid var(--line);border-radius:999px;
   box-shadow:var(--sh-dock);z-index:5;view-transition-name:dock}
 .dock a{flex:1;text-align:center;padding:10px 0 11px;border-radius:999px;
-  font:600 13.5px 'Rubik',sans-serif;color:#8B8370;text-decoration:none;
+  font:600 13.5px 'Rubik',sans-serif;color:#6B6350;text-decoration:none;
   transition:color .15s,background .2s,translate .15s}
 .dock a:hover{color:var(--ink)}
 .dock a:active{translate:0 1px}
