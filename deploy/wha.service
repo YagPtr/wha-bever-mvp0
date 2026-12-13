@@ -1,0 +1,19 @@
+# systemd-юнит пилота WhA/Bever.
+# Положить в /etc/systemd/system/wha.service, ключи задать в Environment= ниже.
+# Генерация ключей: python3 -c "import secrets;print(secrets.token_urlsafe(16))"
+
+[Unit]
+Description=WhA/Bever MVP-0 pilot
+After=network.target
+
+[Service]
+WorkingDirectory=/opt/wha
+Environment=WHA_ADMIN_KEY=<СВОЙ-АДМИН-КЛЮЧ>
+Environment=WHA_STEWARD_KEY=<СВОЙ-СТЮАРД-КЛЮЧ>
+Environment=WHA_BASE_URL=https://<ТВОЙ-ДОМЕН>
+ExecStart=/opt/wha/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
