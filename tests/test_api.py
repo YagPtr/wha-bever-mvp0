@@ -607,3 +607,231 @@ def test_qr_png(core):
     assert r.status_code == 200
     assert r.headers["content-type"].startswith("image/png")
     assert r.content[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+# =====================================================================
+# Расширение: логика графа, обрезка/экранирование, границы поведения
+# =====================================================================
+
+from app import logic  # noqa: E402  (тот же модуль-объект, что у приложения)
+
+
+def db_conn():
+    conn = sqlite3.connect(app.db.DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+# ---------- 12. логика: граф, кэп знакомых, статистика ----------
+
+def test_graph_edges_undirected(core):
+    """Ребро u2→u1 делает u2 и u1 соседями в обе стороны (граф ненаправленный)."""
+    ev, u1, u2, u3 = build_graph(core)
+    conn = db_conn()
+    try:
+        # u1 никто не «называл» сам, но её назвали u2 и u3 — соседство симметрично
+        assert logic.neighbours(conn, uid(u1)) == {uid(u2), uid(u3)}
+        assert uid(u1) in logic.neighbours(conn, uid(u2))
+        # все трое в going, знакомые u1 среди идущих — u2 и u3
+        assert logic.acquaintances_going(conn, ev, uid(u1)) == {uid(u2), uid(u3)}
+    finally:
+        conn.close()
+
+
+def test_acq_count_capped_at_two(core):
+    """Три знакомых среди идущих → acq_count фиксируется как 2+ (кэп методики)."""
+    ev_a = create_event(core, "Знакомство")            # событие A: строим граф
+    u1, u2, u3, u4 = (join(core, n) for n in ("Аня", "Макс", "Оля", "Ира"))
+    for u in (u1, u2, u3, u4):
+        mark(u, ev_a)
+    for u in (u2, u3, u4):
+        know(u, ev_a, [uid(u1)])                       # все трое знают Аню
+
+    ev_b = create_event(core, "Проверка кэпа")         # событие B: Аня идёт последней
+    for u in (u2, u3, u4):
+        mark(u, ev_b)
+    u1.get(f"/event/{ev_b}")                           # открытие → назначение A/B
+    mark(u1, ev_b)
+
+    row = q1("SELECT * FROM marks WHERE event_id=? AND user_id=?", (ev_b, uid(u1)))
+    assert row["acq_count"] == 2                       # 3 знакомых, зафиксировано 2+
+    assert row["num_going"] == 3
+    assert row["variant"] in ("names", "counter")      # вариант назначен и записан в пару
+    assignment = q1("SELECT variant FROM assignments WHERE event_id=? AND user_id=?",
+                    (ev_b, uid(u1)))
+    assert assignment["variant"] == row["variant"]     # тот же, что назначен при открытии
+
+
+def test_event_stats_counts_and_turnout(core):
+    ev, u1, u2, u3 = build_graph(core)
+    u1.get(f"/checkin/{ev}")                           # qr
+    admin = TestClient(core)
+    admin.post(f"/steward/{ev}/mark", data={"user_id": uid(u2), "key": ADMIN_KEY})
+    conn = db_conn()
+    try:
+        st = logic.event_stats(conn, ev)
+    finally:
+        conn.close()
+    assert st["marks"] == 3 and st["checkins"] == 2
+    assert st["turnout"] == round(2 / 3, 3)
+    assert st["by_acq"] == {0: 3}                      # ни у кого не было знакомых при отметке
+
+
+def test_export_csv_empty_only_header(core):
+    admin = TestClient(core, follow_redirects=False)
+    r = admin.get("/admin/export.csv", params={"key": ADMIN_KEY})
+    assert r.status_code == 200 and r.content.startswith(b"\xef\xbb\xbf")
+    rows = list(csv.reader(io.StringIO(r.content.decode("utf-8-sig"))))
+    assert rows == [CSV_HEADER]
+
+
+# ---------- 13. тексты: обрезка, экранирование, unicode ----------
+
+def test_long_name_truncated_to_40(core):
+    join(core, "А" * 50)
+    assert len(q1("SELECT name FROM users")["name"]) == 40
+
+
+def test_long_event_fields_truncated(core):
+    create_event(core, "З" * 150, place="П" * 150, note="Н" * 350)
+    e = q1("SELECT title, place, note FROM events")
+    assert len(e["title"]) == 120 and len(e["place"]) == 120 and len(e["note"]) == 300
+
+
+def test_survey_fields_truncated_and_stripped(core):
+    ev = create_event(core, "Квиз")
+    u1 = join(core, "Аня")
+    mark(u1, ev)
+    make_past(ev)
+    u1.post(f"/survey/{ev}", data={"attended": "true", "arranged": "1",
+                                   "arranged_where": "м" * 70, "home_area": "  Строгино  "})
+    s = q1("SELECT arranged_where, home_area FROM surveys")
+    assert len(s["arranged_where"]) == 60
+    assert s["home_area"] == "Строгино"                # strip + обрезка
+
+
+def test_name_is_escaped_on_board(core):
+    u1 = join(core, "<script>alert(1)</script>")
+    r = u1.get("/")
+    assert "<script>alert(1)</script>" not in r.text   # сырого скрипта нет
+    assert "&lt;script&gt;" in r.text                  # есть экранированный
+
+
+def test_event_title_is_escaped(core):
+    title = '<img src=x onerror="alert(1)">'
+    ev = create_event(core, title)
+    u1 = join(core, "Аня")
+    r = u1.get(f"/event/{ev}")
+    assert "<img src=x" not in r.text
+    assert "&lt;img src=x" in r.text
+
+
+def test_unicode_survives_whole_chain(core):
+    join(core, "Дима 🎸")
+    create_event(core, "Джем 🎶")
+    u1 = TestClient(core, cookies={"t": q1("SELECT token FROM users")["token"]})
+    r = u1.get("/")
+    assert "🎸" in r.text and "🎶" in r.text
+
+
+# ---------- 14. границы поведения ----------
+
+def test_create_event_with_seconds(core):
+    create_event(core, "С секундами", starts_at="2099-01-01T19:00:30")
+    assert q1("SELECT starts_at FROM events")["starts_at"] == "2099-01-01 19:00:30"
+
+
+def test_two_joins_get_distinct_tokens(core):
+    join(core, "Аня")
+    join(core, "Максим")
+    toks = {r["token"] for r in q("SELECT token FROM users")}
+    assert len(toks) == 2
+
+
+def test_join_without_consent_still_works(core):
+    u1 = join(core, "Тихоня", consent=False)
+    assert q1("SELECT consent FROM users")["consent"] == 0
+    assert u1.get("/").status_code == 200
+
+
+def test_first_opener_sees_nobody_yet(core):
+    ev = create_event(core, "Раннее утро")
+    u1 = join(core, "Аня")
+    r = u1.get(f"/event/{ev}")
+    assert "пока никто" in r.text and "Я тоже иду" in r.text
+
+
+def test_marked_user_sees_going_names_in_know_form(core):
+    ev, u1, u2, u3 = build_graph(core)
+    r = u2.get(f"/event/{ev}")                         # u2 записан, u1 и u3 идут
+    assert "кого из идущих знаешь лично" in r.text
+    assert "Аня" in r.text and "Оля" in r.text         # имена видны после своей отметки
+
+
+def test_past_event_marked_user_lists_closed(core):
+    ev = create_event(core, "Вчерашний квиз")
+    u1 = join(core, "Аня")
+    u2 = join(core, "Максим")
+    mark(u1, ev)
+    mark(u2, ev)
+    make_past(ev)
+    r = u1.get(f"/event/{ev}")
+    assert "ты записан" in r.text and "списки закрыты" in r.text
+    assert "кого из идущих знаешь" not in r.text and "Позови своих" not in r.text
+    assert "/know" not in r.text
+
+
+def test_mine_splits_upcoming_and_past(core):
+    ev_f = create_event(core, "Будущее")
+    ev_p = create_event(core, "Становится прошедшим", starts_at=future_dt(1))
+    u1 = join(core, "Аня")
+    mark(u1, ev_f)
+    mark(u1, ev_p)
+    make_past(ev_p)
+    r = u1.get("/mine")
+    assert "Уже прошли" in r.text
+    assert r.text.index("Будущее") < r.text.index("Уже прошли") < r.text.index("Становится прошедшим")
+
+
+def test_board_shows_going_count(core):
+    ev = create_event(core, "Двое идут")
+    mark(join(core, "Аня"), ev)
+    mark(join(core, "Максим"), ev)
+    u3 = join(core, "Оля")
+    r = u3.get("/")
+    assert "идут 2" in r.text
+
+
+def test_qr_sheet_contains_checkin_url(core):
+    ev = create_event(core, "QR-лист")
+    admin = TestClient(core)
+    r = admin.get(f"/qr-sheet/{ev}", params={"key": ADMIN_KEY})
+    assert r.status_code == 200
+    assert f"/checkin/{ev}" in r.text and "Наведи камеру" in r.text
+
+
+def test_admin_page_lists_events(core):
+    create_event(core, "Квиз листком")
+    admin = TestClient(core)
+    r = admin.get("/admin", params={"key": ADMIN_KEY})
+    assert r.status_code == 200 and "Квиз листком" in r.text
+
+
+def test_stale_cookie_redirects_to_start(core):
+    join(core, "Аня")                                  # чтобы база не была пустой
+    ghost = TestClient(core, cookies={"t": "deadbeef-no-such"}, follow_redirects=False)
+    r = ghost.get("/")
+    assert r.status_code == 303 and r.headers["location"] == "/start"
+
+
+def test_export_rows_equal_marks(core):
+    ev1 = create_event(core, "Раз")
+    ev2 = create_event(core, "Два")
+    for name in ("Аня", "Максим", "Оля"):
+        u = join(core, name)
+        mark(u, ev1)
+        mark(u, ev2)
+    admin = TestClient(core)
+    r = admin.get("/admin/export.csv", params={"key": ADMIN_KEY})
+    rows = list(csv.reader(io.StringIO(r.content.decode("utf-8-sig"))))
+    assert len(rows) - 1 == 6 == q1("SELECT COUNT(*) c FROM marks")["c"]
